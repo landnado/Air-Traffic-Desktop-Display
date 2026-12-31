@@ -12,11 +12,11 @@ airspace, favorite tail numbers and emergency squawk alerts.
 - Raspberry Pi OS (64-bit) **with desktop**, and an internet connection
 
 ## Install
-**Easiest:** download `air-traffic-display-installer.sh` from the
+**Easiest:** download the installer (`air-traffic-display-installer-v1.1.sh` or newer) from the
 [latest release](https://github.com/landnado/Air-Traffic-Desktop-Display/releases/latest),
 then on the Pi run:
 
-    bash ~/Downloads/air-traffic-display-installer.sh
+    bash ~/Downloads/air-traffic-display-installer-v1.1.sh
     sudo reboot
 
 **Or by hand:** open a terminal on the Pi (or connect with SSH) and run:
