@@ -165,8 +165,8 @@ function screenMode(c){
   if(c.mode === 'display'){
     const url = c.url, text = url ? `Scan to change settings\n${url.replace('http://','')}`
       : platform === 'pi' ? 'No network. Plug in a mouse or keyboard to set up Wi-Fi.' : 'No network.';
-    if(platform !== 'pi') $('qrtext').textContent += '\nClick here or press S for settings';
     $('qrtext').style.whiteSpace = 'pre-line'; $('qrtext').textContent = text;
+    if(platform !== 'pi') $('qrtext').textContent += '\nClick here or press S for settings';
     const src = url ? '/qr.svg?u=' + encodeURIComponent(url) : '';
     if(src && $('qr').dataset.src !== src){ $('qr').dataset.src = src; $('qr').src = src; }
     if(!url) $('qr').hidden = true;
@@ -284,7 +284,7 @@ function alerts(){
   const now = Date.now(), list = [];
   const quiet = Math.round((now - lastData)/1000);
   if(quiet > 20) list.push({id:'data', kind:'warn',
-    text:`⚠ No flight data for ${quiet < 120 ? 'over 20 seconds' : Math.floor(quiet/60)+' minutes'}. Check Wi-Fi in Settings.`});
+    text:`⚠ No flight data for ${quiet < 120 ? 'over 20 seconds' : Math.floor(quiet/60)+' minutes'}. ${platform === 'pi' ? 'Check Wi-Fi in Settings.' : 'Check your internet connection.'}`});
   const current = quiet > 60 ? [] : aircraft;
   for(const a of current){
     const code = a.squawk;
