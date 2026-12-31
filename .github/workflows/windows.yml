@@ -19,6 +19,18 @@ jobs:
           python-version: "3.12"
       - run: pip install pyinstaller segno pywebview
       - run: pyinstaller --onefile --noconsole --name AirTrafficDisplay --icon static/icon.ico --hidden-import segno --add-data "static;static" --add-data "release.json;." desktop.py
+      - name: Check the icon
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $img = [System.Drawing.Icon]::ExtractAssociatedIcon("$PWD\dist\AirTrafficDisplay.exe").ToBitmap()
+          $green = 0
+          foreach ($x in 0..($img.Width - 1)) { foreach ($y in 0..($img.Height - 1)) {
+            $c = $img.GetPixel($x, $y)
+            if ($c.G -gt 120 -and $c.G - $c.R -gt 60) { $green++ }
+          } }
+          "green radar pixels: $green"
+          if ($green -lt 20) { throw "the program does not carry the radar icon" }
       - name: Check that it starts
         shell: pwsh
         run: |
