@@ -11,7 +11,7 @@ input[type=checkbox]{width:auto}button{margin-top:8px;background:#1f5fa8}.row{di
 </style></head><body>
 <h2>Flight display</h2><div id="msg"></div>
 <label>Screen mode</label><select id="screen_mode"><option value="auto">Automatic</option><option value="touch">Touchscreen</option><option value="display">Display (settings by phone)</option></select>
-<div class="local">
+<div class="local pi">
 <button id="wifiOpen">Wi-Fi setup</button>
 <div id="wifi" hidden>
 <div id="wifiState"></div>
@@ -22,6 +22,8 @@ input[type=checkbox]{width:auto}button{margin-top:8px;background:#1f5fa8}.row{di
 <button id="connect">Connect</button>
 </div>
 </div>
+<div class="pc" hidden><label><input id="fullscreen" type="checkbox"> Open in full screen (from the next start)</label>
+<div>F11 switches full screen on and off at any time.</div></div>
 <label>Center: airport code or address</label><input id="q" placeholder="KDAB or 123 Main St, City">
 <button id="go">Set center</button><button id="keep">Save this location</button><div id="saved"></div>
 <label>Follow a flight by tail number</label><input id="tail" placeholder="N172ER" autocapitalize="characters">
@@ -62,14 +64,15 @@ input[type=checkbox]{width:auto}button{margin-top:8px;background:#1f5fa8}.row{di
 <div class="local">
 <h3>Software</h3>
 <div id="version"></div><button id="check">Check for updates</button><button id="install" hidden></button>
-<h3>Power</h3>
-<button id="restart">Restart</button><button id="shutdown" class="small" style="width:100%">Shut down</button>
+<div class="pi"><h3>Power</h3>
+<button id="restart">Restart</button><button id="shutdown" class="small" style="width:100%">Shut down</button></div>
+<div class="pc" hidden><button id="quit" class="small" style="width:100%">Quit the app</button></div>
 </div>
 <button id="reset" class="small" style="width:100%;margin-top:28px">Restore default settings</button>
 <script>
 const $ = id => document.getElementById(id);
 let cfg;
-const CHECKS = ['show_ground','labels','airports','as_b','as_c','as_d','as_e','as_sua','radar','radar_loop','emergency','alert_7500','alert_7600','alert_7700'];
+const CHECKS = ['show_ground','labels','airports','as_b','as_c','as_d','as_e','as_sua','radar','radar_loop','emergency','alert_7500','alert_7600','alert_7700','fullscreen'];
 async function call(url, opts){ const r = await fetch(url, opts); if(!r.ok) throw new Error((await r.json()).error); return r.json(); }
 async function save(change){
   try { cfg = await call('/api/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(change)});
@@ -77,6 +80,13 @@ async function save(change){
   catch(e){ $('msg').textContent = 'Not saved: ' + e.message; }
 }
 function render(){
+  if(cfg.platform !== 'pi'){  // Wi-Fi and power belong to the PC itself
+    for(const part of document.querySelectorAll('.pi')) part.hidden = true;
+    for(const part of document.querySelectorAll('.pc')) part.hidden = false;
+    $('screen_mode').options[0].text = 'Normal'; $('screen_mode').options[1].hidden = true;
+    $('timezone').options[0].text = 'Same as this computer';
+    if(cfg.screen_mode === 'touch') cfg.screen_mode = 'auto';
+  }
   for(const k of ['radius','style','min_alt','max_alt','feature','cycle_seconds','icon_size','metar_mode','metar_size','panel_theme','effects','trails','timezone','screen_mode']) $(k).value = cfg[k];
   $('metarText').textContent = cfg.metar_size;
   $('version').textContent = 'Version ' + cfg.version;
@@ -184,7 +194,7 @@ $('install').onclick = async () => {
     const u = await post('/api/update', {action:'install'});
     $('version').textContent = u.installer
       ? 'Installed. Also run "bash install.sh" in the flightdisplay folder to finish.'
-      : 'Installed. The screen reloads in a few seconds.';
+      : 'Installed. The app restarts in a few seconds.';
   } catch(e) { $('version').textContent = 'Not installed: ' + e.message; }
 };
 for(const [id, label] of [['restart','Restart'], ['shutdown','Shut down']]){
@@ -201,6 +211,12 @@ for(const [id, label] of [['restart','Restart'], ['shutdown','Shut down']]){
     catch(e) { $(id).textContent = label; $('msg').textContent = e.message; scrollTo(0, 0); }
   };
 }
+
+$('quit').onclick = async () => {
+  await post('/api/quit', {});
+  (parent || window).document.body.innerHTML = '<p style="padding:20px">The app has closed. You can close this window.</p>';
+  (parent || window).close();
+};
 
 // Two taps, so it can't happen by accident.
 let armed;

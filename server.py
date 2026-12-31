@@ -1,15 +1,38 @@
 #!/usr/bin/env python3
 """Flight display server. Python standard library only."""
-import copy, csv, ctypes, json, math, os, re, socket, subprocess, threading, time
+import copy, csv, ctypes, hashlib, io, json, math, os, re, socket, subprocess, sys, threading, time
 import urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-BASE = os.path.dirname(os.path.abspath(__file__))
+FROZEN = getattr(sys, "frozen", False)  # running as the packaged Windows program
+BASE = getattr(sys, "_MEIPASS", None) or os.path.dirname(os.path.abspath(__file__))
+
+def detect_platform():
+    """"pi" (runs the whole screen), "windows" or "linux" (an app in a window)."""
+    forced = os.environ.get("FLIGHTDISPLAY_PLATFORM")
+    if forced:
+        return forced
+    if os.name == "nt":
+        return "windows"
+    try:
+        with open("/proc/device-tree/model", "rb") as f:
+            if b"Raspberry Pi" in f.read():
+                return "pi"
+    except OSError:
+        pass
+    return "pi" if os.path.exists(os.path.join(BASE, "kiosk.sh")) else "linux"
+
+PLATFORM = detect_platform()
+PC = PLATFORM != "pi"
+# Settings and downloads. The packaged program can't write inside itself.
+DATA = os.environ.get("DATA_DIR") or (os.path.join(
+    os.environ.get("APPDATA") or os.path.expanduser("~/.config"), "AirTrafficDisplay") if FROZEN else BASE)
+os.makedirs(DATA, exist_ok=True)
 STATIC = os.path.join(BASE, "static")
-CONFIG = os.path.join(BASE, "config.json")
-AIRPORTS = os.path.join(BASE, "airports.csv")
+CONFIG = os.path.join(DATA, "config.json")
+AIRPORTS = os.path.join(DATA, "airports.csv")
 PORT = int(os.environ.get("PORT", 8080))
-with open(os.path.join(BASE, "release.json")) as f:
+with open(os.path.join(BASE, "release.json"), encoding="utf-8") as f:
     RELEASE = json.load(f)  # version number and what changed
 AGENT = f"AirTrafficDesktopDisplay/{RELEASE['version']} (+https://github.com/landnado/Air-Traffic-Desktop-Display)"
 
@@ -21,7 +44,7 @@ DEFAULTS = {
     "airports": True, "as_b": True, "as_c": True, "as_d": True, "as_e": False,
     "as_sua": False, "metar_mode": "simple", "metar_size": 20,
     "panel_theme": "dark", "radar": False, "radar_loop": False, "effects": "off",
-    "screen_mode": "auto", "timezone": "", "trails": "followed", "favorites": [],
+    "screen_mode": "auto", "fullscreen": False, "timezone": "", "trails": "followed", "favorites": [],
     "emergency": True, "alert_7500": True, "alert_7600": True, "alert_7700": True,
 }
 lock = threading.Lock()
@@ -99,7 +122,7 @@ def apply(cfg, new):
         if new.get(key) in allowed:
             cfg[key] = new[key]
     for key in ("show_ground", "labels", "airports", "as_b", "as_c", "as_d", "as_e", "as_sua", "radar", "radar_loop",
-                "emergency", "alert_7500", "alert_7600", "alert_7700"):
+                "emergency", "alert_7500", "alert_7600", "alert_7700", "fullscreen"):
         if key in new:
             cfg[key] = bool(new[key])
     if "timezone" in new:
@@ -530,6 +553,8 @@ def input_devices():
 
 def screen(cfg):
     """("touch" or "display", whether to show a mouse pointer)."""
+    if PC:  # a PC always has something to click with, so only the setting counts
+        return ("display", False) if cfg["screen_mode"] == "display" else ("touch", True)
     try:
         found = input_devices()
     except OSError:
@@ -557,13 +582,21 @@ def qr_svg():
     url = settings_url()
     if not url:
         raise RuntimeError("no network")
+    try:
+        import segno  # bundled with the Windows program
+    except ImportError:
+        pass
+    else:
+        out = io.BytesIO()
+        segno.make(url).save(out, kind="svg", scale=4, border=2)
+        return out.getvalue()
     return subprocess.run(["qrencode", "-t", "SVG", "-o", "-", url], capture_output=True,
                           check=True, timeout=10).stdout
 
 def public(cfg):
-    """The settings as sent to the screen, with facts about this Pi added."""
+    """The settings as sent to the screen, with facts about this computer added."""
     mode, pointer = screen(cfg)
-    return {**cfg, "version": RELEASE["version"], "mode": mode, "mouse": pointer,
+    return {**cfg, "version": RELEASE["version"], "platform": PLATFORM, "mode": mode, "mouse": pointer,
             "url": settings_url() if mode == "display" else ""}
 
 # A phone may only reach these, and only in display mode. Wi-Fi, power and
@@ -571,7 +604,10 @@ def public(cfg):
 REMOTE_GET = ("/settings", "/api/config", "/api/aircraft", "/api/find")
 REMOTE_POST = ("/api/config",)
 
-# Updates come from the Git repository this copy was installed from.
+# Updates: every kind of install follows the newest release on GitHub.
+RELEASES = os.environ.get("UPDATE_API") or \
+    "https://api.github.com/repos/landnado/Air-Traffic-Desktop-Display/releases/latest"
+WINDOWS_ASSET = "AirTrafficDisplay.exe"
 update_lock = threading.Lock()
 
 def git(*args):
@@ -587,24 +623,52 @@ def git(*args):
 def version_tuple(v):
     return tuple(int(n) for n in str(v).split("."))
 
+def latest_release():
+    req = urllib.request.Request(RELEASES, headers={"User-Agent": AGENT, "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(req, timeout=15) as r:
+            release = json.load(r)
+        tag = str(release["tag_name"])
+        if not re.fullmatch(r"v\d+(\.\d+)*", tag):
+            raise RuntimeError(f"unexpected release name {tag[:20]}")
+        return tag, release.get("assets") or []
+    except (OSError, ValueError, KeyError) as e:
+        raise RuntimeError(f"could not reach GitHub ({getattr(e, 'code', None) or 'no connection'})") from None
+
 def update(install):
-    if not os.path.isdir(os.path.join(BASE, ".git")):
+    if PLATFORM == "windows" and not FROZEN:
+        raise RuntimeError("download the Windows program from the Releases page")
+    if PLATFORM != "windows" and not os.path.isdir(os.path.join(BASE, ".git")):
         raise RuntimeError("install with git clone (see the README) to get updates")
     if not update_lock.acquire(blocking=False):
         raise RuntimeError("already checking")
     try:
-        git("fetch", "--quiet", "origin")
-        latest = json.loads(git("show", "@{u}:release.json"))
-        out = {"current": RELEASE["version"], "latest": latest["version"],
-               "available": version_tuple(latest["version"]) > version_tuple(RELEASE["version"]),
-               "installer": bool(latest.get("installer")), "installed": False}
-        if install and out["available"]:
+        tag, assets = latest_release()
+        out = {"current": RELEASE["version"], "latest": tag[1:], "platform": PLATFORM,
+               "available": version_tuple(tag[1:]) > version_tuple(RELEASE["version"]),
+               "installer": False, "installed": False}
+        if not out["available"]:
+            return out
+        if PLATFORM == "windows":
+            asset = next((a for a in assets if a.get("name") == WINDOWS_ASSET), None)
+            if not asset:
+                raise RuntimeError(f"version {tag[1:]} has no Windows download yet, try again later")
+            if install:
+                swap_program(asset)
+                out["installed"] = True
+            return out
+        git("fetch", "--quiet", "--force", "--tags", "origin")
+        notes = json.loads(git("show", f"{tag}:release.json"))
+        since = notes.get("installer_since", {}).get(PLATFORM)
+        out["installer"] = bool(since) and version_tuple(RELEASE["version"]) < version_tuple(since)
+        if install:
             before = git("rev-parse", "HEAD")
-            git("merge", "--ff-only", "@{u}")
+            git("merge", "--ff-only", tag)
             # Don't restart into a server that can't start.
             try:
-                with open(os.path.join(BASE, "server.py")) as f:
-                    compile(f.read(), "server.py", "exec")
+                for name in ("server.py", "desktop.py"):
+                    with open(os.path.join(BASE, name), encoding="utf-8") as f:
+                        compile(f.read(), name, "exec")
             except SyntaxError:
                 git("reset", "--keep", before)
                 raise RuntimeError("the update was broken, so nothing changed") from None
@@ -612,6 +676,37 @@ def update(install):
         return out
     finally:
         update_lock.release()
+
+def swap_program(asset):
+    """Replace the Windows program with the downloaded one. It runs after a restart."""
+    exe = sys.executable
+    new, old = exe + ".new", exe + ".old"
+    url = str(asset["browser_download_url"])
+    if not url.startswith(os.environ.get("UPDATE_DOWNLOADS") or "https://github.com/landnado/"):
+        raise RuntimeError("unexpected download address")
+    try:
+        digest = hashlib.sha256()
+        req = urllib.request.Request(url, headers={"User-Agent": AGENT})
+        with urllib.request.urlopen(req, timeout=60) as r, open(new, "wb") as f:
+            while block := r.read(1 << 20):
+                digest.update(block)
+                f.write(block)
+        expected = str(asset.get("digest") or "")
+        if os.path.getsize(new) != asset["size"] or (expected and expected != "sha256:" + digest.hexdigest()):
+            raise RuntimeError("the download was damaged, so nothing changed")
+        os.chmod(new, 0o755)
+        # A running program can be renamed, but not overwritten.
+        os.replace(exe, old)
+        try:
+            os.replace(new, exe)
+        except OSError:
+            os.replace(old, exe)
+            raise
+    except PermissionError:
+        raise RuntimeError("move the program to a folder you can write to, such as Downloads") from None
+    finally:
+        if os.path.exists(new):
+            os.remove(new)
 
 def power(action):
     command = {"restart": "reboot", "shutdown": "poweroff"}.get(action)
@@ -669,6 +764,8 @@ class Handler(BaseHTTPRequestHandler):
         u = urllib.parse.urlparse(self.path)
         if self.refused(u.path, REMOTE_GET):
             return
+        if self.client_address[0] == "127.0.0.1" and u.path == "/api/config":
+            self.server.seen()
         q = dict(urllib.parse.parse_qsl(u.query))
         pages = {"/": "index.html", "/settings": "settings.html"}
         try:
@@ -685,7 +782,7 @@ class Handler(BaseHTTPRequestHandler):
                 kind = {"js": "text/javascript", "css": "text/css", "png": "image/png"}[name.rsplit(".", 1)[1]]
                 with open(os.path.join(STATIC, "leaflet", name), "rb") as f:
                     self.send(200, f.read(), kind)
-            elif u.path == "/api/wifi":
+            elif u.path == "/api/wifi" and not PC:
                 self.send(200, wifi_list())
             elif u.path == "/qr.svg":
                 try:
@@ -722,13 +819,20 @@ class Handler(BaseHTTPRequestHandler):
         if self.refused(self.path, REMOTE_POST):
             return
         # Requiring JSON stops other websites from silently posting here.
-        if self.path not in ("/api/config", "/api/wifi", "/api/update", "/api/power") or self.headers.get("Content-Type") != "application/json":
+        allowed = ("/api/config", "/api/update") + (("/api/quit", "/api/bye") if PC else ("/api/wifi", "/api/power"))
+        if self.path not in allowed or self.headers.get("Content-Type") != "application/json":
             return self.send(400, {"error": "bad request"})
         try:
             size = int(self.headers.get("Content-Length", 0))
             if not 0 < size < 20000:
                 raise ValueError("bad size")
             new = json.loads(self.rfile.read(size))
+            if self.path == "/api/quit":
+                self.send(200, {"ok": True})
+                return self.server.stop()
+            if self.path == "/api/bye":  # the window is closing
+                self.send(200, {"ok": True})
+                return self.server.bye()
             if self.path == "/api/wifi":
                 try:
                     return self.send(200, wifi_connect(str(new.get("ssid", "")), str(new.get("password", ""))))
@@ -745,16 +849,61 @@ class Handler(BaseHTTPRequestHandler):
                 except (RuntimeError, OSError, KeyError) as e:
                     return self.send(502, {"error": str(e)})
                 self.send(200, result)
-                if result["installed"]:  # systemd starts the new version
-                    threading.Timer(1, os._exit, [0]).start()
+                if result["installed"]:
+                    threading.Timer(1, self.server.restart).start()
                 return
             with lock:
                 cfg = apply(load(), new)
                 save(cfg)
             self.send(200, public(cfg))
+            self.server.settings_changed()
         except (ValueError, KeyError, TypeError) as e:
             self.send(400, {"error": str(e)})
 
+def listen_address():
+    # The Pi always listens so display mode works; refused() limits what others can
+    # do. A PC only opens itself to the network while display mode is chosen.
+    return "0.0.0.0" if not PC or screen(load())[0] == "display" else "127.0.0.1"
+
+class Server(ThreadingHTTPServer):
+    # On Windows, address reuse would let two copies share one port.
+    allow_reuse_address = os.name != "nt"
+    daemon_threads = True
+    again = False      # reopen on a new address
+    stopping = False
+    restarting = False
+    last_seen = left = None
+
+    def seen(self):
+        self.last_seen, self.left = time.monotonic(), None
+
+    def bye(self):
+        self.left = time.monotonic()
+
+    def stop(self):
+        self.stopping = True
+        threading.Thread(target=self.shutdown, daemon=True).start()
+
+    def restart(self):
+        if not PC:
+            os._exit(0)  # systemd starts the new version
+        self.restarting = True
+        self.stop()
+
+    def settings_changed(self):
+        if self.server_address[0] != listen_address():
+            self.again = True
+            threading.Thread(target=self.shutdown, daemon=True).start()
+
+def serve(started=lambda server: None):
+    """Run until stopped, reopening if the listening address changes."""
+    while True:
+        server = Server((listen_address(), PORT), Handler)
+        started(server)
+        server.serve_forever()
+        server.server_close()
+        if not server.again:
+            return server
+
 if __name__ == "__main__":
-    # Listens on the network for display mode; refused() limits what others can do.
-    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
+    serve()

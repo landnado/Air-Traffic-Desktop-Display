@@ -63,6 +63,7 @@ button{font:inherit;color:#e6edf3;background:#1b2a3dee;border:1px solid #3a5272;
 #qrbox{flex:none;display:none;gap:12px;align-items:center;justify-content:flex-end;padding:8px 14px;text-align:right;border-top:1px solid #263241}
 #qrbox img{width:130px;height:130px;background:#fff;border-radius:6px}#qrbox img[hidden]{display:none}
 html.display #qrbox{display:flex}
+html.pc #qrbox{cursor:pointer!important}
 html.display #tools,html.display #bar,html.display #grip,html.display #stopfollow,html.display .alert button,html.display .leaflet-control-zoom{display:none}
 html.display #wx{flex:1 1 0;height:auto;min-height:0}html.display #list{max-height:calc(14vh / var(--ui))}
 @media (orientation:portrait){
@@ -112,7 +113,9 @@ let panelWidth = 32, UI = 1;
 const portrait = () => window.innerHeight > window.innerWidth;
 function scaleUI(){
   const long = Math.max(innerWidth, innerHeight), short = Math.min(innerWidth, innerHeight);
-  UI = Math.min(2.5, Math.max(0.6, Math.min(long/1920, short/1080)));
+  // A window on a PC is often small, so its text stops shrinking sooner.
+  const smallest = document.documentElement.classList.contains('pc') ? 0.8 : 0.6;
+  UI = Math.min(2.5, Math.max(smallest, Math.min(long/1920, short/1080)));
   document.documentElement.style.setProperty('--ui', UI);
 }
 scaleUI();
@@ -142,12 +145,27 @@ window.addEventListener('resize', () => {
 });
 
 // Touchscreen mode, or display mode (nothing to touch: settings come from a phone).
-let mode = '';
+let mode = '', platform = '';
+// Windows and Linux: the app is a window on a PC, not the whole screen of a Pi.
+function startPC(){
+  document.documentElement.classList.add('pc');
+  document.title = 'Air Traffic Desktop Display';
+  scaleUI(); layout(panelWidth, $('wrap').classList.contains('nodata'));
+  $('qrbox').onclick = () => openSettings();
+  addEventListener('keydown', e => { if(e.key.toLowerCase() === 's' && mode === 'display') openSettings(); });
+  // Tells the program to quit once its window is closed.
+  addEventListener('pagehide', () => navigator.sendBeacon('/api/bye', new Blob(['{}'], {type:'application/json'})));
+}
 function screenMode(c){
   document.documentElement.classList.toggle('mouse', !!c.mouse);
+  if(c.platform !== platform){
+    platform = c.platform;
+    if(platform !== 'pi') startPC();
+  }
   if(c.mode === 'display'){
     const url = c.url, text = url ? `Scan to change settings\n${url.replace('http://','')}`
-      : 'No network. Plug in a mouse or keyboard to set up Wi-Fi.';
+      : platform === 'pi' ? 'No network. Plug in a mouse or keyboard to set up Wi-Fi.' : 'No network.';
+    if(platform !== 'pi') $('qrtext').textContent += '\nClick here or press S for settings';
     $('qrtext').style.whiteSpace = 'pre-line'; $('qrtext').textContent = text;
     const src = url ? '/qr.svg?u=' + encodeURIComponent(url) : '';
     if(src && $('qr').dataset.src !== src){ $('qr').dataset.src = src; $('qr').src = src; }
@@ -157,7 +175,8 @@ function screenMode(c){
   mode = c.mode;
   document.documentElement.classList.toggle('display', mode === 'display');
   if(mode === 'display'){
-    $('panel').hidden = true; $('frame').src = 'about:blank';
+    // On a PC someone is using the settings window, so it stays open.
+    if(platform === 'pi'){ $('panel').hidden = true; $('frame').src = 'about:blank'; }
     $('wrap').classList.remove('nodata');  // nothing could bring it back
     requestAnimationFrame(() => { map.invalidateSize(); resetView(); drawWx(); });
   } else layout(panelWidth, !!recall('hidden'));
@@ -165,7 +184,9 @@ function screenMode(c){
 $('qr').onload = () => { $('qr').hidden = false; };
 $('qr').onerror = () => { $('qr').hidden = true; $('qr').dataset.src = ''; };
 
-const openSettings = () => { $('frame').src = '/settings?kiosk' + (document.documentElement.classList.contains('mouse') ? '&mouse' : ''); $('panel').hidden = false; };
+// The Pi gets the on-screen keyboard; a PC has a real one.
+const openSettings = () => { $('frame').src = platform !== 'pi' ? '/settings'
+  : '/settings?kiosk' + (document.documentElement.classList.contains('mouse') ? '&mouse' : ''); $('panel').hidden = false; };
 $('gear').onclick = openSettings;
 $('close').onclick = () => { $('panel').hidden = true; $('frame').src = 'about:blank'; };
 // On the Pi itself, never leave the app: there is no back button.

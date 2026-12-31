@@ -1,10 +1,10 @@
 {
-  "version": "1.1",
+  "version": "1.2",
   "installer": true,
+  "installer_since": {"pi": "1.1"},
   "notes": [
-    "Scales to fit any monitor, including portrait",
-    "Detects touchscreen, mouse and keyboard",
-    "Display mode with a QR code for settings from your phone",
-    "Screen mode setting: automatic, touchscreen or display"
+    "Now runs on Windows and Linux PCs as well as the Raspberry Pi",
+    "Updates follow the releases published on GitHub",
+    "Each kind of device gets the right update"
   ]
 }

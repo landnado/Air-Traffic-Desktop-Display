@@ -2,6 +2,8 @@
 # Run as your normal user (not with sudo) from inside this folder.
 set -e
 [ "$EUID" -ne 0 ] || { echo "Run without sudo."; exit 1; }
+grep -qa "Raspberry Pi" /proc/device-tree/model 2>/dev/null ||
+  { echo "This installer is for the Raspberry Pi. On a PC use air-traffic-display-installer-linux.sh."; exit 1; }
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
 sudo apt-get update
