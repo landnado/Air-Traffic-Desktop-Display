@@ -8,6 +8,42 @@ airspace, favorite tail numbers and emergency squawk alerts.
 
 **Not for navigation or traffic avoidance.**
 
+## Hardware requirements
+The figures are estimates, not benchmarks. All systems need an internet connection.
+
+### Raspberry Pi
+| | Minimum | Recommended |
+|---|---|---|
+| Model | Pi 3 Model B (not yet tested) | Pi 4 or Pi 5 |
+| RAM | 1 GB | 2 GB or more |
+| microSD card | 8 GB | 16 GB or more |
+| OS | Raspberry Pi OS 64-bit with desktop | Same |
+
+On a Pi 3, expect it to be slower. Leaving radar animation, rain and snow effects
+and trails for all planes off should help. The Pi 2, the original Pi, the Zero
+models and the 3A+ are not supported: they lack the memory or power for a desktop
+and browser, and most Pi 2 and older boards can't run the 64-bit OS.
+
+### Windows
+| | Minimum | Recommended |
+|---|---|---|
+| Version | Windows 10 (1809 or later), 64-bit | Windows 11 |
+| Processor | 64-bit dual-core | Quad-core |
+| RAM | 4 GB | 8 GB |
+| Free space | 500 MB | 1 GB |
+
+The app window uses Microsoft's WebView2, included with Windows 11 and most
+Windows 10 PCs. Without it, the app opens in a browser.
+
+### Linux
+| | Minimum | Recommended |
+|---|---|---|
+| Distribution | Uses apt, dnf or pacman; Python 3.8 or newer | Recent Ubuntu or Debian |
+| Processor | 64-bit dual-core | Quad-core |
+| RAM | 2 GB | 4 GB or more |
+| Free space | 500 MB | 1 GB |
+| Browser | Any modern browser | Chrome or Chromium, for an app window |
+
 ## Windows
 Download `AirTrafficDisplay.exe` from the
 [latest release](https://github.com/landnado/Air-Traffic-Desktop-Display/releases/latest)
@@ -26,7 +62,7 @@ Open **Air Traffic Desktop Display** from your apps menu.
 # Raspberry Pi
 
 ## What you need
-- Raspberry Pi 4 or 5
+- Raspberry Pi 3 or newer (see hardware requirements)
 - Any HDMI monitor. It scales to the resolution, landscape or portrait
 - Raspberry Pi OS (64-bit) **with desktop**, and an internet connection
 
