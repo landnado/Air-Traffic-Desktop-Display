@@ -1,0 +1,5 @@
+config.json
+config.json.tmp
+airports.csv
+kiosk.sh
+__pycache__/

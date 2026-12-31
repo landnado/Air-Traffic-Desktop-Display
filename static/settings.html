@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Display settings</title><style>
+body{font:17px system-ui,sans-serif;max-width:480px;margin:auto;padding:16px;background:#0b0f14;color:#e6edf3}
+label{display:block;margin:14px 0 4px}input,select,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #33465c;background:#151d28;color:inherit;width:100%;box-sizing:border-box}
+input[type=checkbox]{width:auto}button{margin-top:8px;background:#1f5fa8}.row{display:flex;gap:8px}.small{width:auto;background:#5a2730}
+#msg{color:#ffd23f;min-height:1.4em}
+.kiosk,.kiosk *{cursor:none!important;touch-action:pan-y}.kiosk body{padding-bottom:45vh}
+#kb{position:fixed;left:0;right:0;bottom:0;background:#111923;border-top:1px solid #33465c;padding:6px}
+#kb[hidden]{display:none}#kb div{display:flex;gap:4px;justify-content:center}#kb button{margin:2px 0;padding:14px 0;flex:1}
+</style></head><body>
+<h2>Flight display</h2><div id="msg"></div>
+<button id="wifiOpen">Wi-Fi setup</button>
+<div id="wifi" hidden>
+<div id="wifiState"></div>
+<label>Networks nearby</label><select id="nets"></select><button id="scan">Scan again</button>
+<label>Network name</label><input id="ssid" autocapitalize="off" autocomplete="off">
+<label>Password</label><input id="wpass" type="password" autocomplete="off">
+<label><input id="showPass" type="checkbox"> Show password</label>
+<button id="connect">Connect</button>
+</div>
+<label>Center: airport code or address</label><input id="q" placeholder="KDAB or 123 Main St, City">
+<button id="go">Set center</button><button id="keep">Save this location</button><div id="saved"></div>
+<label>Follow a flight by tail number</label><input id="tail" placeholder="N172ER" autocapitalize="characters">
+<button id="start">Follow</button><button id="stop">Stop and return home</button><div id="following"></div>
+<label>Radius (nm, 1–250)</label><input id="radius" type="number" min="1" max="250">
+<label>Map</label><select id="style"><option value="dark">Dark</option><option value="street">Street</option><option value="satellite">Satellite</option><option value="sectional">VFR sectional (US)</option></select>
+<label>Minimum altitude (ft)</label><input id="min_alt" type="number" min="0">
+<label>Maximum altitude (ft)</label><input id="max_alt" type="number" min="0">
+<label>Featured aircraft</label><select id="feature"><option value="nearest">Nearest</option><option value="cycle">Cycle through all</option></select>
+<label>Switch planes every (when cycling)</label><select id="cycle_seconds"><option value="10">10 seconds</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option><option value="300">5 minutes</option><option value="600">10 minutes</option></select>
+<label>Plane icon size: <span id="sizeText"></span></label><input id="icon_size" type="range" min="12" max="64" step="2">
+<label>Or pin one</label><select id="pinned"></select>
+<label><input id="show_ground" type="checkbox"> Show aircraft on the ground</label>
+<label><input id="labels" type="checkbox"> Show map labels</label>
+<label><input id="airports" type="checkbox"> Show airports</label>
+<h3>Airspace (US)</h3>
+<label><input id="as_b" type="checkbox"> Class B</label><label><input id="as_c" type="checkbox"> Class C</label>
+<label><input id="as_d" type="checkbox"> Class D</label><label><input id="as_e" type="checkbox"> Class E floors (busy)</label>
+<label><input id="as_sua" type="checkbox"> Restricted, MOA and other special use</label>
+<label>Time zone</label><select id="timezone"></select>
+<label>Flight trails</label><select id="trails"><option value="followed">Plane I'm following</option><option value="all">All planes</option><option value="off">Off</option></select>
+<h3>Favorite planes</h3>
+<label>Tail number or callsign</label><input id="fav" placeholder="N172ER" autocapitalize="characters">
+<button id="addFav">Add favorite</button><div id="favs"></div>
+<h3>Emergency squawk alerts</h3>
+<label><input id="emergency" type="checkbox"> Alert me</label>
+<label><input id="alert_7700" type="checkbox"> 7700 emergency</label>
+<label><input id="alert_7600" type="checkbox"> 7600 radio failure</label>
+<label><input id="alert_7500" type="checkbox"> 7500 hijack</label>
+<label>Data panel colors</label><select id="panel_theme"><option value="dark">Dark</option><option value="light">Light</option></select>
+<h3>Weather on the map</h3>
+<label><input id="radar" type="checkbox"> Rain radar (US)</label>
+<label><input id="radar_loop" type="checkbox"> Animate the last 25 minutes</label>
+<label>Rain and snow effects</label><select id="effects"><option value="off">Off</option><option value="auto">Match the airport's weather</option><option value="rain">Preview rain</option><option value="snow">Preview snow</option></select>
+<h3>Airport weather</h3>
+<label>Style</label><select id="metar_mode"><option value="simple">Plain English</option><option value="raw">Raw METAR</option></select>
+<label>Text size: <span id="metarText"></span></label><input id="metar_size" type="range" min="14" max="32" step="2">
+<h3>Software</h3>
+<div id="version"></div><button id="check">Check for updates</button><button id="install" hidden></button>
+<h3>Power</h3>
+<button id="restart">Restart</button><button id="shutdown" class="small" style="width:100%">Shut down</button>
+<button id="reset" class="small" style="width:100%;margin-top:28px">Restore default settings</button>
+<script>
+const $ = id => document.getElementById(id);
+let cfg;
+const CHECKS = ['show_ground','labels','airports','as_b','as_c','as_d','as_e','as_sua','radar','radar_loop','emergency','alert_7500','alert_7600','alert_7700'];
+async function call(url, opts){ const r = await fetch(url, opts); if(!r.ok) throw new Error((await r.json()).error); return r.json(); }
+async function save(change){
+  try { cfg = await call('/api/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(change)});
+    render(); $('msg').textContent = 'Saved'; }
+  catch(e){ $('msg').textContent = 'Not saved: ' + e.message; }
+}
+function render(){
+  for(const k of ['radius','style','min_alt','max_alt','feature','cycle_seconds','icon_size','metar_mode','metar_size','panel_theme','effects','trails','timezone']) $(k).value = cfg[k];
+  $('metarText').textContent = cfg.metar_size;
+  $('version').textContent = 'Version ' + cfg.version;
+  $('favs').replaceChildren(...cfg.favorites.map(name => {
+    const row = document.createElement('div'); row.className = 'row';
+    const label = document.createElement('button'); label.textContent = '★ ' + name;
+    const del = document.createElement('button'); del.textContent = '✕'; del.className = 'small';
+    del.onclick = () => save({favorites: cfg.favorites.filter(f => f !== name)});
+    row.append(label, del); return row;
+  }));
+  $('sizeText').textContent = cfg.icon_size;
+  $('following').textContent = cfg.follow ? 'Following ' + cfg.follow.replace('#','aircraft ') : '';
+  for(const k of CHECKS) $(k).checked = cfg[k];
+  $('q').placeholder = 'Now: ' + cfg.location.name;
+  $('saved').replaceChildren(...cfg.saved.map((l,i) => {
+    const row = document.createElement('div'); row.className = 'row';
+    const use = document.createElement('button'); use.textContent = l.name; use.onclick = () => save({location:l});
+    const del = document.createElement('button'); del.textContent = '✕'; del.className = 'small';
+    del.onclick = () => save({saved: cfg.saved.filter((_,j) => j !== i)});
+    row.append(use, del); return row;
+  }));
+}
+async function aircraft(){
+  if(document.activeElement === $('pinned')) return;
+  try {
+    const list = (await call('/api/aircraft')).ac || [];
+    const opts = [new Option('None', '')].concat(list.map(a => new Option((a.flight||'').trim() || a.r || a.hex, a.hex)));
+    if(cfg.pinned && !list.some(a => a.hex === cfg.pinned)) opts.push(new Option(cfg.pinned + ' (out of range)', cfg.pinned));
+    $('pinned').replaceChildren(...opts); $('pinned').value = cfg.pinned;
+  } catch(e) {}
+}
+for(const k of ['radius','style','min_alt','max_alt','feature','pinned','cycle_seconds','icon_size','metar_mode','metar_size','panel_theme','effects','trails','timezone']) $(k).onchange = e => save({[k]: e.target.value});
+for(const k of CHECKS) $(k).onchange = e => save({[k]: e.target.checked});
+$('go').onclick = async () => {
+  $('msg').textContent = 'Searching…';
+  try { await save({location: await call('/api/find?q=' + encodeURIComponent($('q').value))}); $('q').value = ''; }
+  catch(e){ $('msg').textContent = 'Could not find that: ' + e.message; }
+};
+$('icon_size').oninput = e => $('sizeText').textContent = e.target.value;
+$('metar_size').oninput = e => $('metarText').textContent = e.target.value;
+$('start').onclick = () => { if($('tail').value.trim()) save({follow: $('tail').value}); };
+$('stop').onclick = () => save({follow: ''});
+$('keep').onclick = () => save({saved: cfg.saved.filter(l => l.name !== cfg.location.name).concat(cfg.location)});
+(async () => { cfg = await call('/api/config'); render(); aircraft(); setInterval(aircraft, 15000);
+  setInterval(async () => { try { const c = await call('/api/config');
+    cfg.follow = c.follow; $('following').textContent = c.follow ? 'Following ' + c.follow.replace('#','aircraft ') : ''; } catch(e) {} }, 10000); })();
+
+// Wi-Fi: only works on the Pi itself, which is the only thing that can reach this page.
+async function scan(){
+  $('wifiState').textContent = 'Scanning…';
+  try {
+    const w = await call('/api/wifi');
+    $('wifiState').textContent = w.current ? 'Connected to ' + w.current : 'Not connected to Wi-Fi';
+    $('nets').replaceChildren(new Option('Choose a network…', ''), ...w.networks.map(n =>
+      new Option(`${n.ssid}  (${n.signal}%${n.locked ? '' : ', open'})`, n.ssid)));
+  } catch(e) { $('wifiState').textContent = 'Scan failed: ' + e.message; }
+}
+$('wifiOpen').onclick = () => { $('wifi').hidden = !$('wifi').hidden; if(!$('wifi').hidden) scan(); };
+$('scan').onclick = scan;
+$('nets').onchange = () => { $('ssid').value = $('nets').value; $('wpass').value = ''; };
+$('showPass').onchange = () => { $('wpass').type = $('showPass').checked ? 'text' : 'password'; };
+$('connect').onclick = async () => {
+  $('connect').disabled = true; $('wifiState').textContent = 'Connecting, up to a minute…';
+  try {
+    const r = await call('/api/wifi', {method:'POST', headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ssid:$('ssid').value, password:$('wpass').value})});
+    $('wifiState').textContent = 'Connected to ' + r.connected; $('wpass').value = '';
+  } catch(e) { $('wifiState').textContent = 'Not connected: ' + e.message; }
+  $('connect').disabled = false;
+};
+
+// Time zones: common ones first, then every zone the browser knows.
+const COMMON = [['', "Same as the Pi"], ['America/New_York','Eastern'], ['America/Chicago','Central'],
+  ['America/Denver','Mountain'], ['America/Phoenix','Arizona'], ['America/Los_Angeles','Pacific'],
+  ['America/Anchorage','Alaska'], ['Pacific/Honolulu','Hawaii'], ['UTC','UTC']];
+const zones = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : [];
+$('timezone').append(...COMMON.map(([v,n]) => new Option(n, v)),
+  ...zones.filter(z => !COMMON.some(c => c[0] === z)).map(z => new Option(z.replace(/_/g,' '), z)));
+if(cfg) render();
+
+$('addFav').onclick = () => {
+  const name = $('fav').value.trim();
+  if(name){ save({favorites:[...cfg.favorites, name]}); $('fav').value = ''; }
+};
+
+const post = (url, body) => call(url, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+$('check').onclick = async () => {
+  $('version').textContent = 'Checking…'; $('install').hidden = true;
+  try {
+    const u = await post('/api/update', {action:'check'});
+    $('version').textContent = u.available ? `Version ${u.latest} is available (you have ${u.current})`
+      : `Version ${u.current} is up to date`;
+    $('install').hidden = !u.available; $('install').textContent = 'Install version ' + u.latest;
+  } catch(e) { $('version').textContent = 'Could not check: ' + e.message; }
+};
+$('install').onclick = async () => {
+  $('install').hidden = true; $('version').textContent = 'Installing…';
+  try {
+    const u = await post('/api/update', {action:'install'});
+    $('version').textContent = u.installer
+      ? 'Installed. Also run "bash install.sh" in the flightdisplay folder to finish.'
+      : 'Installed. The screen reloads in a few seconds.';
+  } catch(e) { $('version').textContent = 'Not installed: ' + e.message; }
+};
+for(const [id, label] of [['restart','Restart'], ['shutdown','Shut down']]){
+  let armed;
+  $(id).onclick = async () => {
+    if(!armed){
+      $(id).textContent = `Tap again to ${label.toLowerCase()}`;
+      armed = setTimeout(() => { armed = null; $(id).textContent = label; }, 4000);
+      return;
+    }
+    clearTimeout(armed); armed = null;
+    $(id).textContent = id === 'restart' ? 'Restarting…' : 'Shutting down…';
+    try { await post('/api/power', {action:id}); }
+    catch(e) { $(id).textContent = label; $('msg').textContent = e.message; scrollTo(0, 0); }
+  };
+}
+
+// Two taps, so it can't happen by accident.
+let armed;
+$('reset').onclick = async () => {
+  if(!armed){
+    $('reset').textContent = 'Tap again to restore defaults';
+    armed = setTimeout(() => { armed = null; $('reset').textContent = 'Restore default settings'; }, 4000);
+    return;
+  }
+  clearTimeout(armed); armed = null; $('reset').textContent = 'Restore default settings';
+  await save({restore_defaults:true});
+  if(parent !== window && parent.layout) parent.layout(32, false);  // data panel size too
+  scrollTo(0, 0);
+};
+
+// On-screen keyboard, only when opened on the touchscreen itself.
+if(new URLSearchParams(location.search).has('kiosk')){
+  document.documentElement.classList.add('kiosk');
+  const kb = document.createElement('div'); kb.id = 'kb'; kb.hidden = true;
+  let field = null, typed = '', shift = false, symbols = false;
+  const isWifi = () => field.id === 'ssid' || field.id === 'wpass';
+  const press = key => {
+    if(key === 'Done'){
+      kb.hidden = true; field.blur();
+      if(isWifi()) return;  // the Connect button sends these
+      if(field.id === 'q') $('go').click();
+      else if(field.id === 'tail') $('start').click();
+      else if(field.id === 'fav') $('addFav').click();
+      else save({[field.id]: typed});
+      return;
+    }
+    if(key === 'Shift'){ shift = !shift; return layout(); }
+    if(key === '#+=' || key === 'abc'){ symbols = !symbols; return layout(); }
+    typed = key === '⌫' ? typed.slice(0,-1) : key === 'Clear' ? '' : typed + (key === 'Space' ? ' ' : key);
+    field.value = typed;
+  };
+  function layout(){
+    let lines = ['1234567890','QWERTYUIOP','ASDFGHJKL','ZXCVBNM,.-',['Clear','Space','⌫','Done']];
+    if(isWifi()){
+      const letters = ['qwertyuiop','asdfghjkl','zxcvbnm'].map(l => shift ? l.toUpperCase() : l);
+      lines = symbols
+        ? ['1234567890','!@#$%^&*()','-_=+[]{}\\|',';:\'",.<>/?',['abc','`','~','Clear','Space','⌫','Done']]
+        : ['1234567890', ...letters, ['Shift','#+=','Clear','Space','⌫','Done']];
+    }
+    kb.replaceChildren(...lines.map(line => {
+      const row = document.createElement('div');
+      for(const key of line){
+        const b = document.createElement('button'); b.textContent = key;
+        b.onpointerdown = e => e.preventDefault();  // keep the text box selected
+        b.onclick = () => press(key); row.append(b);
+      }
+      return row;
+    }));
+  }
+  document.body.append(kb);
+  for(const input of document.querySelectorAll('input[type=number], #q, #tail, #fav, #ssid, #wpass')){
+    input.inputMode = 'none';
+    input.addEventListener('focus', () => {
+      field = input; typed = input.type === 'number' ? '' : input.value;
+      shift = symbols = false; layout();
+      input.value = typed; kb.hidden = false;
+      input.scrollIntoView({block:'center'});
+    });
+  }
+}
+</script></body></html>

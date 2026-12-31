@@ -1,0 +1,619 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Flight Display</title>
+<link rel="stylesheet" href="/leaflet/leaflet.css">
+<script src="/leaflet/leaflet.js"></script>
+<style>
+html,body{margin:0;height:100%;background:#0b0f14;color:#e6edf3;font:16px system-ui,sans-serif;overflow:hidden}
+*{cursor:none!important}
+#wrap{display:flex;height:100%}#map{flex:1;background:#0b0f14}
+#side{width:var(--side,32vw);flex:none;box-sizing:border-box;overflow-x:hidden;overflow-y:auto;touch-action:pan-y;font-size:18px;display:flex;flex-direction:column;border-left:1px solid #263241}
+#head{padding:10px 14px;border-bottom:1px solid #263241;color:#8aa0b8}
+#card{padding:12px 14px;border-bottom:1px solid #263241}
+#card img{width:100%;max-height:20vh;object-fit:cover;border-radius:8px}
+#credit{font-size:12px;color:#8aa0b8}#credit a{color:inherit}
+#title{font-size:26px;font-weight:700;margin:6px 0 2px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 12px;margin-top:8px}
+.grid span{color:#8aa0b8;font-size:12px;display:block}
+#list{overflow:hidden;flex:0 1 auto;min-height:90px;max-height:22vh}
+#wx{flex:1 0 220px;height:220px;overflow:hidden;border-top:1px solid #263241;padding:6px 14px;font-size:20px}
+.wxhead{color:#8aa0b8;margin-bottom:4px}.metar{margin-bottom:10px;line-height:1.3}.metar.raw{font-family:monospace}
+.metar .top{font-weight:700}.metar small{color:#8aa0b8;font-size:.75em;font-weight:400}
+.apt{display:block}.legend{background:#0b0f14dd;border-radius:6px;padding:6px 10px;font-size:14px}
+.legend i{display:inline-block;width:18px;border-top:3px solid;margin-right:6px;vertical-align:middle}
+.VFR{color:#4ade80}.MVFR{color:#60a5fa}.IFR{color:#f87171}.LIFR{color:#e879f9}
+.row{display:flex;justify-content:space-between;padding:5px 14px}
+.row.on{background:#1b2a3d}
+.dark .leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.85) contrast(.9)}
+.plane{display:block}
+.leaflet-tooltip{background:#0b0f14cc;color:#e6edf3;border:0;box-shadow:none;padding:2px 5px;font-size:12px}
+.leaflet-tooltip:before{display:none}
+body{touch-action:none}
+#card,#head,#bar{flex:none}
+#bar{display:flex;gap:10px;align-items:center;padding:8px 14px;border-bottom:1px solid #263241}
+#bar{justify-content:flex-end}
+#grip{flex:none;width:22px;cursor:none;touch-action:none;display:flex;align-items:center;justify-content:center;background:#263241}
+#grip:after{content:'';width:4px;height:70px;border-radius:2px;background:#8aa0b8}#grip.drag{background:#1f5fa8}
+#wrap.nodata #grip{display:none}
+#side.light{background:#f5f7fa;color:#111923}
+#side.light #head,#side.light #credit,#side.light .grid span,#side.light .wxhead,#side.light .metar small{color:#4a5a6e}
+#side.light .row.on{background:#cfe0f5}#side.light button{background:#e3e9f1;color:#111923;border-color:#9fb0c5}
+#side.light .VFR{color:#0b7a3b}#side.light .MVFR{color:#1d4ed8}#side.light .IFR{color:#c01c1c}#side.light .LIFR{color:#a21caf}
+#stopfollow{position:absolute;top:12px;left:50%;transform:translateX(-50%);z-index:1000;font-size:20px;white-space:nowrap;background:#8a1c1cee;border-color:#e06666}
+#stopfollow[hidden]{display:none}.row{cursor:none}
+#news{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;background:#0008;font-size:20px}
+#news[hidden]{display:none}#news>div{background:#111923;color:#e6edf3;border:1px solid #33465c;border-radius:14px;padding:24px 30px;width:min(520px,90vw)}
+#news h2{margin:0}#news li{margin:8px 0}#news button{width:100%;font-size:20px;padding:14px}
+#clock{position:absolute;top:12px;left:60px;z-index:1000;background:#111923e6;color:#e6edf3;border:1px solid #33465c;border-radius:8px;padding:8px 14px;font-size:22px;font-variant-numeric:tabular-nums;white-space:nowrap}
+#alerts{position:absolute;left:50%;bottom:28px;transform:translateX(-50%);z-index:1100;display:flex;flex-direction:column;gap:8px;align-items:center;width:max-content;max-width:90%}
+.alert{display:flex;gap:14px;align-items:center;background:#111923f2;color:#e6edf3;border:2px solid #ffd23f;border-radius:10px;padding:10px 16px;font-size:20px}
+.alert.red{background:#8a1c1cf2;border-color:#ff8080}.alert.warn{background:#5c4300f2}.alert button{font-size:18px;padding:8px 14px}
+img.plane.fav{filter:drop-shadow(0 0 3px #ffd23f) drop-shadow(0 0 3px #ffd23f)}
+#fx{position:absolute;inset:0;z-index:650;pointer-events:none}
+button{font:inherit;color:#e6edf3;background:#1b2a3dee;border:1px solid #3a5272;border-radius:10px;padding:10px 16px}
+#tools{font-size:18px;position:absolute;top:8px;right:14px;z-index:1000;display:flex;gap:10px}
+#map{position:relative}
+#bar #tools{position:static}#bar button,#tools button{font-size:18px;padding:10px 14px;white-space:nowrap}
+#wrap.nodata #side{display:none}#show{display:none}#wrap.nodata #show{display:block}
+#panel{position:fixed;inset:0;z-index:3000;background:#000c;display:flex;flex-direction:column;align-items:center;padding:2vh 0}
+#panel[hidden]{display:none}#panel iframe{flex:1;width:min(760px,96vw);border:1px solid #3a5272;border-radius:0 0 12px 12px;background:#0b0f14}
+#close{width:min(760px,96vw);border-radius:12px 12px 0 0;font-size:22px}
+</style></head><body>
+<div id="wrap"><div id="map"><div id="tools"><button id="reset">Reset view</button><button id="gear">Settings</button><button id="show">Show data</button></div><button id="stopfollow" hidden></button><div id="clock"></div><div id="alerts"></div><canvas id="fx"></canvas></div><div id="grip" aria-label="Drag to resize"></div><div id="side">
+<div id="bar"><button id="hide">Hide</button></div>
+<div id="head">Loading…</div>
+<div id="card"><img id="photo" alt="" hidden><div id="credit"></div>
+<div id="title">No aircraft</div><div id="sub"></div><div class="grid" id="grid"></div></div>
+<div id="list"></div>
+<div id="wx"></div></div></div>
+<div id="panel" hidden><button id="close">✕ Close settings</button><iframe id="frame" title="Settings"></iframe></div>
+<script>
+const $ = id => document.getElementById(id);
+const map = L.map('map', {zoomSnap:0.1, preferCanvas:true});
+const OSM = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const TILES = {
+  dark:[OSM,'© OpenStreetMap contributors'], street:[OSM,'© OpenStreetMap contributors'],
+  sectional:['https://tiles.arcgis.com/tiles/ssFJjBXIUyZDrSYZ/arcgis/rest/services/VFR_Sectional/MapServer/tile/{z}/{y}/{x}','FAA VFR Sectional', {minNativeZoom:8, maxNativeZoom:12}],
+  satellite:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}','Imagery © Esri and others']
+};
+let cfg, center, follow=null, cycleSeconds=0, view='', layer, ring, planes=new Map(), selected='', cycleAt=0, cycleN=0, shown='';
+const detailCache = new Map();
+
+// Touch controls: zoom and pan, reset, panel size, and settings inside the app.
+let userMoved = false, fingers = false;
+const box = $('map'), tools = $('tools');
+L.DomEvent.disableClickPropagation(tools);
+box.addEventListener('pointerdown', () => { fingers = true; }, true);
+for(const e of ['pointerup','pointercancel']) window.addEventListener(e, () => { fingers = false; }, true);
+box.addEventListener('pointermove', () => { if(fingers) userMoved = true; }, true);
+box.addEventListener('click', e => { if(e.target.closest('.leaflet-control-zoom')) userMoved = true; }, true);
+function resetView(){
+  if(!cfg || !ring) return;
+  userMoved = false;
+  map.fitBounds(ring.getLatLng().toBounds(cfg.radius*1852*2), {animate:false});
+}
+const remember = (k, v) => { try { localStorage.setItem(k, v); } catch(e) {} };
+const recall = k => { try { return localStorage.getItem(k); } catch(e) { return null; } };
+let panelWidth = 32;
+function layout(width, hidden){
+  panelWidth = Math.min(60, Math.max(22, +width || 32));
+  document.documentElement.style.setProperty('--side', panelWidth+'vw');
+  $('wrap').classList.toggle('nodata', hidden);
+  // Reset view and Settings sit beside Hide, or back on the map when the panel is hidden.
+  if(hidden) $('map').appendChild($('tools'));
+  else $('bar').insertBefore($('tools'), $('hide'));
+  remember('width', panelWidth); remember('hidden', hidden ? '1' : '');
+  requestAnimationFrame(() => { map.invalidateSize(); if(!userMoved) resetView(); drawWx(); });
+}
+$('reset').onclick = resetView;
+$('hide').onclick = () => layout(panelWidth, true);
+$('show').onclick = () => layout(panelWidth, false);
+const grip = $('grip');
+grip.onpointerdown = e => { grip.setPointerCapture(e.pointerId); grip.classList.add('drag'); };
+grip.onpointermove = e => {
+  if(!grip.classList.contains('drag')) return;
+  layout((window.innerWidth - e.clientX) / window.innerWidth * 100, false);
+};
+grip.onpointerup = grip.onpointercancel = () => grip.classList.remove('drag');
+const openSettings = () => { $('frame').src = '/settings?kiosk'; $('panel').hidden = false; };
+$('gear').onclick = openSettings;
+$('close').onclick = () => { $('panel').hidden = true; $('frame').src = 'about:blank'; };
+// On the Pi itself, never leave the app: there is no back button.
+if(['localhost','127.0.0.1'].includes(location.hostname))
+  document.addEventListener('click', e => { if(e.target.closest('a[href^="http"]')) e.preventDefault(); }, true);
+
+const getJSON = async url => { const r = await fetch(url); if(!r.ok) throw new Error(r.status); return r.json(); };
+
+function applyView(c, data){
+  cfg = c;
+  follow = data.follow || null;
+  center = data.center || c.location;
+  if(cycleSeconds !== c.cycle_seconds){ cycleSeconds = c.cycle_seconds; cycleAt = 0; }
+  const here = [center.lat, center.lon], m = c.radius*1852;
+  const following = follow && follow.hex;
+  const key = JSON.stringify([following ? follow.reg : here, c.radius, c.style]);
+  if(key === view) return;
+  view = key;
+  if(layer) layer.remove();
+  if(ring) ring.remove();
+  layer = L.tileLayer(TILES[c.style][0], {attribution:TILES[c.style][1], maxZoom:18, ...TILES[c.style][2]}).addTo(map);
+  $('map').classList.toggle('dark', c.style==='dark');
+  userMoved = false;
+  map.fitBounds(L.latLng(here).toBounds(m*2), {animate:false});
+  ring = L.circle(here, {radius:m, color:'#3fa7ff', weight:1, fill:false}).addTo(map);
+}
+
+const isFollowed = a => !!follow && a.hex === follow.hex;
+
+const visible = a => {
+  if(a.lat === undefined || a.lon === undefined) return false;
+  if(isFollowed(a)) return true;
+  if(a.alt_baro === 'ground') return cfg.show_ground;
+  const alt = a.alt_baro ?? a.alt_geom ?? 0;
+  return alt >= cfg.min_alt && alt <= cfg.max_alt;
+};
+
+const nm = (a) => map.distance([center.lat,center.lon],[a.lat,a.lon])/1852;
+
+// Estimate where the aircraft is now from its last report, speed and track.
+function position(p){
+  const a = p.data, age = Math.min((a.seen_pos||0) + (Date.now()-p.at)/1000, 20);
+  if(a.gs === undefined || a.track === undefined) return [a.lat, a.lon];
+  const d = a.gs*age/3600/60, t = a.track*Math.PI/180;
+  return [a.lat + d*Math.cos(t), a.lon + d*Math.sin(t)/Math.cos(a.lat*Math.PI/180)];
+}
+
+const altText = a => a.alt_baro === 'ground' ? 'Ground' :
+  a.alt_baro !== undefined ? a.alt_baro.toLocaleString()+' ft' : '—';
+const nameOf = a => (a.flight||'').trim() || a.r || a.hex.toUpperCase();
+const tail = v => String(v||'').trim().toUpperCase().replace(/-/g,'');
+const isFav = a => (cfg.favorites||[]).map(tail).some(f => f === tail(a.r) || f === tail(a.flight));
+
+// Times are shown in the zone chosen in Settings, or the Pi's own.
+function clockText(date, zoneName){
+  const opts = {hour:'numeric', minute:'2-digit', ...(zoneName && {timeZoneName:'short'})};
+  try { return date.toLocaleTimeString('en-US', {...opts, timeZone:(cfg && cfg.timezone) || undefined}); }
+  catch(e) { return date.toLocaleTimeString('en-US', opts); }
+}
+function tick(){
+  const now = new Date();
+  $('clock').textContent = `${clockText(now, true)}  ·  ${now.toISOString().slice(11,16)}Z`;
+}
+setInterval(tick, 1000); tick();
+
+// Flight trails: the last 10 minutes of each plane, gathered while the screen is on.
+const trails = new Map();
+function drawTrails(){
+  const now = Date.now();
+  for(const [hex,p] of planes){
+    let t = trails.get(hex);
+    if(!t){ t = {points:[], line:L.polyline([], {interactive:false, weight:2, opacity:0.7})}; trails.set(hex, t); }
+    const a = p.data, last = t.points[t.points.length-1];
+    if(!last || last[0] !== a.lat || last[1] !== a.lon) t.points.push([a.lat, a.lon, now]);
+    t.seen = now;
+  }
+  for(const [hex,t] of trails){
+    t.points = t.points.filter(q => now - q[2] < 600000);
+    if(now - t.seen > 60000){ t.line.remove(); trails.delete(hex); continue; }
+    const followed = follow && follow.hex === hex;
+    const on = planes.has(hex) && (cfg.trails === 'all' || (cfg.trails === 'followed' && followed));
+    if(!on){ t.line.remove(); continue; }
+    t.line.setStyle({color: followed ? '#35e0ff' : '#8aa0b8'});
+    t.line.setLatLngs(t.points.map(q => [q[0], q[1]]));
+    if(!map.hasLayer(t.line)) t.line.addTo(map);
+  }
+}
+
+// Alerts along the bottom of the map: lost data, emergency squawks, favorite planes.
+const SQUAWK = {'7500':'hijack', '7600':'radio failure', '7700':'emergency'};
+const dismissed = new Set(), favorites = new Map();  // hex -> {first, last}
+let lastData = Date.now(), aircraft = [], alertKey = '';
+function alerts(){
+  if(!cfg) return;
+  const now = Date.now(), list = [];
+  const quiet = Math.round((now - lastData)/1000);
+  if(quiet > 20) list.push({id:'data', kind:'warn',
+    text:`⚠ No flight data for ${quiet < 120 ? 'over 20 seconds' : Math.floor(quiet/60)+' minutes'}. Check Wi-Fi in Settings.`});
+  const current = quiet > 60 ? [] : aircraft;
+  for(const a of current){
+    const code = a.squawk;
+    if(cfg.emergency && SQUAWK[code] && cfg['alert_'+code])
+      list.push({id:a.hex+code, kind:'red', hex:a.hex, close:true, text:`⚠ ${code} ${SQUAWK[code]}: ${nameOf(a)} · ${altText(a)}`});
+    if(isFav(a)){
+      const f = favorites.get(a.hex);
+      if(!f || now - f.last > 600000){ favorites.set(a.hex, {first:now, last:now}); dismissed.delete('fav'+a.hex); }
+      else f.last = now;
+      if(now - favorites.get(a.hex).first < 30000)
+        list.push({id:'fav'+a.hex, hex:a.hex, close:true, text:`★ ${nameOf(a)} is in range`});
+    }
+  }
+  const showing = list.filter(x => !dismissed.has(x.id)).slice(0,4);
+  // Rebuild only on a change, so a button can't vanish under a finger.
+  const key = JSON.stringify(showing.map(x => [x.id, x.id === 'data' ? x.text : '']));
+  if(key === alertKey) return;
+  alertKey = key;
+  $('alerts').replaceChildren(...showing.map(x => {
+    const box = document.createElement('div'); box.className = 'alert ' + (x.kind||'');
+    box.append(x.text);
+    if(x.hex){
+      const b = document.createElement('button'); b.textContent = 'Follow';
+      b.onclick = () => { dismissed.add(x.id); followPlane(x.hex); alerts(); }; box.append(b);
+    }
+    if(x.close){
+      const b = document.createElement('button'); b.textContent = '✕';
+      b.onclick = () => { dismissed.add(x.id); alerts(); }; box.append(b);
+    }
+    return box;
+  }));
+}
+setInterval(alerts, 1000);
+L.DomEvent.disableClickPropagation($('alerts'));
+const show = (v, unit='') => v === undefined ? '—' : Math.round(v)+unit;
+
+function update(list){
+  const now = Date.now(), seen = new Set();
+  for(const a of list.filter(visible)){
+    if(nm(a) > cfg.radius && !isFollowed(a)) continue;
+    seen.add(a.hex);
+    let p = planes.get(a.hex);
+    if(!p){
+      p = {marker:L.marker([a.lat,a.lon], {icon:L.divIcon({className:''})}).addTo(map)};
+      planes.set(a.hex, p);
+    }
+    p.data = a; p.at = now;
+  }
+  for(const [hex,p] of planes) if(!seen.has(hex)){ p.marker.remove(); planes.delete(hex); }
+}
+
+function choose(){
+  const sorted = [...planes.values()].map(p=>p.data).sort((a,b)=>nm(a)-nm(b));
+  const pinned = sorted.find(a => a.hex === cfg.pinned);
+  if(follow && follow.hex && planes.has(follow.hex)) selected = follow.hex;
+  else if(pinned) selected = pinned.hex;
+  else if(cfg.feature === 'cycle'){
+    if(Date.now() > cycleAt || !planes.has(selected)){
+      selected = sorted.length ? sorted[cycleN++ % sorted.length].hex : '';
+      cycleAt = Date.now()+cfg.cycle_seconds*1000;
+    }
+  } else selected = sorted.length ? sorted[0].hex : '';
+  return sorted;
+}
+
+// Pick a picture from the broadcast category, or the type code if there is none.
+const LIGHT = /^(C1|C2[01]|P28|PA|SR2|DA[24]|BE[23]|M20|RV)/;
+function kind(a){
+  if(a.category === 'A7') return 'heli';
+  if(a.category === 'A1' || a.category === 'B1' || LIGHT.test(a.t||'')) return 'prop';
+  return 'jet';
+}
+
+function draw(sorted){
+  for(const [hex,p] of planes){
+    const a = p.data, on = hex === selected;
+    const size = cfg.icon_size;
+    const icon = document.createElement('img');
+    icon.className = isFav(a) ? 'plane fav' : 'plane';
+    icon.src = `/icons/${kind(a)}${on ? '-on' : ''}.png`;
+    icon.width = icon.height = size;
+    icon.style.transform = `rotate(${a.track ?? a.true_heading ?? 0}deg)`;
+    // The tappable area is at least 44 px so a finger can hit small icons.
+    const hit = Math.max(size, 44);
+    icon.style.margin = (hit-size)/2+'px';
+    p.marker.setIcon(L.divIcon({html:icon, className:'', iconSize:[hit,hit]}));
+    p.marker.unbindTooltip();
+    if(cfg.labels || on){
+      const tip = document.createElement('div');
+      tip.textContent = `${isFav(a) ? '★ ' : ''}${nameOf(a)} · ${altText(a)}`;
+      p.marker.bindTooltip(tip, {permanent:true, direction:'right', offset:[size/2,0]});
+    }
+  }
+  $('list').replaceChildren(...sorted.slice(0,14).map(a => {
+    const row = document.createElement('div');
+    row.className = 'row' + (a.hex === selected ? ' on' : '');
+    row.onclick = () => followPlane(a.hex);
+    for(const text of [(isFav(a) ? '★ ' : '') + nameOf(a), a.t||'', altText(a), nm(a).toFixed(1)+' nm']){
+      const s = document.createElement('span'); s.textContent = text; row.append(s);
+    }
+    return row;
+  }));
+}
+
+async function card(){
+  const p = planes.get(selected);
+  if(!p){ shown=''; $('title').textContent='No aircraft'; $('sub').textContent='';
+    $('grid').replaceChildren(); $('photo').hidden=true; $('credit').textContent=''; return; }
+  const a = p.data, call = (a.flight||'').trim(), id = a.hex+call;
+  let d = detailCache.get(id);
+  if(shown !== id){ shown = id; $('photo').hidden = true; $('credit').textContent = ''; }
+  $('title').textContent = nameOf(a) + (d && d.route ? '  ' + d.route : '');
+  $('sub').textContent = [a.r, a.desc || a.t, a.ownOp].filter(Boolean).join(' · ');
+  const rate = a.baro_rate ?? a.geom_rate;
+  const rows = [['Altitude',altText(a)], ['Ground speed',show(a.gs,' kt')],
+    ['Indicated airspeed',show(a.ias,' kt')], ['True airspeed',show(a.tas,' kt')],
+    ['Track',show(a.track,'°')], ['Vertical rate',show(rate,' fpm')],
+    ['Squawk',a.squawk||'—'], [follow ? 'Distance from followed' : 'Distance', nm(a).toFixed(1)+' nm']];
+  $('grid').replaceChildren(...rows.map(([k,v]) => {
+    const box = document.createElement('div'), label = document.createElement('span');
+    label.textContent = k; box.append(label, v); return box;
+  }));
+  if(!d){
+    d = {}; detailCache.set(id, d);
+    try {
+      Object.assign(d, await getJSON(`/api/details?hex=${encodeURIComponent(a.hex)}&callsign=${encodeURIComponent(call)}`));
+    } catch(e) { detailCache.delete(id); }
+  }
+  if(shown === id && d.photo){
+    if($('photo').getAttribute('src') !== d.photo.src) $('photo').src = d.photo.src;
+    $('photo').hidden = false;
+    const link = document.createElement('a');
+    link.href = d.photo.link; link.textContent = `Photo © ${d.photo.by} · Planespotters.net`;
+    $('credit').replaceChildren(link);
+  }
+}
+
+// Airports and airspace layers.
+const STYLE = { B:['#2f7bff',null,'Class B'], C:['#e040a0',null,'Class C'], D:['#3fa7ff','7 6','Class D'],
+  E:['#c470b8','3 7','Class E'], R:['#ff5050','2 4','Restricted / prohibited'], SUA:['#ffa53f','10 5','MOA / warning / alert'] };
+const spaceLayer = L.layerGroup().addTo(map), airportLayer = L.layerGroup().addTo(map);
+const legend = L.control({position:'bottomleft'});
+legend.onAdd = () => L.DomUtil.create('div', 'legend');
+legend.addTo(map);
+let overlayKey = '', overlayRun = 0;
+
+async function overlays(){
+  const types = ['b','c','d','e'].filter(t => cfg['as_'+t]).join('') + (cfg.as_sua ? 's' : '');
+  const lat = (Math.round(center.lat*4)/4), lon = (Math.round(center.lon*4)/4);
+  const key = JSON.stringify([lat, lon, cfg.radius, types, cfg.airports]);
+  if(key === overlayKey) return;
+  overlayKey = key;
+  const run = ++overlayRun, where = `lat=${center.lat}&lon=${center.lon}&radius=${cfg.radius}`;
+  spaceLayer.clearLayers(); airportLayer.clearLayers();
+  const box = legend.getContainer(); box.replaceChildren(); box.hidden = !types;
+  const names = [...(cfg.as_b?['B']:[]), ...(cfg.as_c?['C']:[]), ...(cfg.as_d?['D']:[]), ...(cfg.as_e?['E']:[]), ...(cfg.as_sua?['R','SUA']:[])];
+  for(const n of names){
+    const row = document.createElement('div'), line = document.createElement('i');
+    line.style.borderTopColor = STYLE[n][0]; line.style.borderTopStyle = STYLE[n][1] ? 'dashed' : 'solid';
+    row.append(line, STYLE[n][2]); box.append(row);
+  }
+  const retry = () => setTimeout(() => { if(run === overlayRun) overlayKey = ''; }, 30000);
+  if(cfg.airports) getJSON('/api/airports?'+where).then(list => {
+    if(run !== overlayRun) return;
+    for(const a of list){
+      const size = {large:30, medium:24, small:16}[a.kind];
+      const icon = document.createElement('img');
+      icon.className = 'apt'; icon.src = '/icons/airport.png'; icon.width = icon.height = size;
+      const m = L.marker([a.lat,a.lon], {icon:L.divIcon({html:icon, className:'', iconSize:[size,size]}), zIndexOffset:-1000}).addTo(airportLayer);
+      if(a.kind !== 'small' || cfg.radius <= 30){
+        const tip = document.createElement('div'); tip.textContent = a.id;
+        m.bindTooltip(tip, {permanent:true, direction:'bottom', offset:[0,size/2-4]});
+      }
+    }
+  }).catch(retry);
+  if(types) getJSON(`/api/airspace?${where}&types=${types}`).then(data => {
+    if(run !== overlayRun) return;
+    L.geoJSON(data.features, {interactive:false, style: f => {
+      const s = STYLE[f.properties.kind] || STYLE.SUA;
+      return {color:s[0], dashArray:s[1], weight:2, fillOpacity:0.05};
+    }}).addTo(spaceLayer);
+    if(data.errors.length){ box.append('Some airspace failed to load'); retry(); }
+  }).catch(() => { box.append('Airspace unavailable'); retry(); });
+}
+
+// METARs: refreshed each minute (the server caches them), paged if they don't all fit.
+let wx = [], wxStart = 0, wxShown = 0, wxKey = '', wxError = false;
+function drawWx(){
+  const box = $('wx'), head = document.createElement('div');
+  head.className = 'wxhead';
+  box.replaceChildren(head);
+  if(wxStart >= wx.length) wxStart = 0;
+  wxShown = 0;
+  for(const m of wx.slice(wxStart)){
+    const row = document.createElement('div'), cat = document.createElement('span');
+    cat.className = m.cat;
+    if(cfg.metar_mode === 'raw'){
+      row.className = 'metar raw';
+      cat.textContent = (m.cat || '—') + ' ';
+      row.append(cat, m.raw.replace(/^(METAR|SPECI) /, ''));
+    } else {
+      row.className = 'metar';
+      const top = document.createElement('div'), when = document.createElement('small');
+      top.className = 'top';
+      cat.textContent = m.rating ? ` · ${m.rating} flying weather (${m.cat})` : '';
+      if(m.time) when.textContent = ' as of ' + clockText(new Date(m.time*1000));
+      top.append(`${m.id} ${m.name}`, cat, when);
+      row.append(top, ...m.lines.map(t => { const d = document.createElement('div'); d.textContent = t; return d; }));
+    }
+    box.append(row);
+    if(box.scrollHeight > box.clientHeight && wxShown){ row.remove(); break; }
+    wxShown++;
+  }
+  head.textContent = wxError ? 'Airport weather unavailable' : !wx.length ? 'No weather reports inside this radius' :
+    `Airport weather ${wxStart+1}–${wxStart+wxShown} of ${wx.length}`;
+}
+async function loadWx(){
+  if(!center) return;
+  const url = `/api/metars?lat=${center.lat}&lon=${center.lon}&radius=${cfg.radius}`;
+  try { wx = await getJSON(url); wxError = false; } catch(e) { wx = []; wxError = true; }
+  drawWx();
+  loadStation();
+}
+// The station that drives the rain and snow, even if it is outside a small radius.
+let station = null;
+async function loadStation(){
+  const url = `/api/metars?lat=${center.lat}&lon=${center.lon}&radius=${Math.max(60, cfg.radius)}`;
+  try {
+    const near = await getJSON(url);
+    station = (!follow && near.find(m => m.id === cfg.location.name)) || near[0] || null;
+  } catch(e) { station = null; }
+}
+setInterval(() => { wxStart += wxShown; drawWx(); }, 15000);
+setInterval(loadWx, 60000);
+
+// Radar (US): NEXRAD mosaic from Iowa Environmental Mesonet, drawn above the base map.
+map.createPane('radar').style.zIndex = 250;
+const RADAR = 'https://mesonet.agron.iastate.edu/cache/tile.py/1.0.0/nexrad-n0q-900913';
+let radarKey = '', radarFrames = [], radarFrame = 0;
+function radar(){
+  const stamp = Math.floor(Date.now()/300000);  // new images every 5 minutes
+  const key = JSON.stringify([cfg.radar, cfg.radar_loop, cfg.radar && stamp]);
+  if(key === radarKey) return;
+  radarKey = key;
+  radarFrames.forEach(l => l.remove());
+  const ages = !cfg.radar ? [] : cfg.radar_loop ? ['-m25m','-m20m','-m15m','-m10m','-m05m',''] : [''];
+  radarFrames = ages.map((age,i) => L.tileLayer(`${RADAR}${age}/{z}/{x}/{y}.png?t=${stamp}`,
+    {pane:'radar', maxNativeZoom:10, opacity: i === ages.length-1 ? 0.6 : 0,
+     attribution:'Radar: Iowa Environmental Mesonet'}).addTo(map));
+  radarFrame = ages.length-1;
+}
+let hold = 0;
+setInterval(() => {
+  if(radarFrames.length < 2) return;
+  if(radarFrame === radarFrames.length-1 && hold++ < 3) return;  // pause on the newest
+  hold = 0;
+  radarFrames[radarFrame].setOpacity(0);
+  radarFrame = (radarFrame+1) % radarFrames.length;
+  radarFrames[radarFrame].setOpacity(0.6);
+}, 600);
+
+// What the nearest station reports: rain, snow or fog, and how hard.
+function sky(){
+  if(!cfg || cfg.effects === 'off') return {};
+  if(cfg.effects !== 'auto') return {[cfg.effects]:true, strength:1};
+  const now = station ? station.raw.split(' RMK')[0] : '';
+  const find = codes => now.split(' ').find(t => new RegExp(`^[+-]?(TS|SH|FZ|BL)*(${codes})`).test(t));
+  const rain = find('RA|DZ'), snow = find('SN|SG'), hit = rain || snow || '';
+  return {rain:!!rain, snow:!!snow && !rain, fog:!!find('FG|BR'),
+          strength: hit.startsWith('+') ? 2 : hit.startsWith('-') ? 0.5 : 1};
+}
+const fx = $('fx'), ink = fx.getContext('2d');
+const drops = Array.from({length:500}, () => ({x:Math.random(), y:Math.random(), s:0.6+Math.random()*0.8}));
+let fxDrawn = false;
+setInterval(() => {
+  const w = box.clientWidth, h = box.clientHeight, now = sky();
+  if(fx.width !== w || fx.height !== h){ fx.width = w; fx.height = h; }
+  if(fxDrawn) ink.clearRect(0,0,w,h);
+  fxDrawn = !!(now.rain || now.snow || now.fog);
+  if(!fxDrawn) return;
+  ink.save();
+  if(now.fog){ ink.fillStyle = 'rgba(200,210,220,0.12)'; ink.fillRect(0,0,w,h); }
+  if(now.rain || now.snow){
+    const count = Math.round(250 * now.strength);
+    ink.strokeStyle = 'rgba(120,180,255,0.7)'; ink.fillStyle = 'rgba(255,255,255,0.85)'; ink.lineWidth = 1.5;
+    ink.beginPath();
+    for(const d of drops.slice(0, count)){
+      d.y = (d.y + d.s * (now.rain ? 0.03 : 0.004)) % 1;
+      d.x = (d.x + (now.rain ? -0.004 : Math.sin(d.y*20 + d.s*9)*0.0015) + 1) % 1;
+      const x = d.x*w, y = d.y*h;
+      if(now.rain){ ink.moveTo(x, y); ink.lineTo(x-2, y+14*d.s); }
+      else { ink.moveTo(x+3*d.s, y); ink.arc(x, y, 3*d.s, 0, 7); }
+    }
+    now.rain ? ink.stroke() : ink.fill();
+  }
+  ink.restore();
+}, 50);
+
+function stopButton(){
+  $('stopfollow').hidden = !follow;
+  if(follow) $('stopfollow').textContent = `✕ Stop following ${follow.name || follow.reg}`;
+}
+async function saveFollow(changes){
+  const r = await fetch('/api/config', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(changes)});
+  if(!r.ok) return;
+  cycleAt = 0;
+  again = true; poll();  // show the change right away
+}
+function followPlane(hex){
+  if(!/^~?[0-9a-f]{6}$/i.test(hex)) return;
+  const p = planes.get(hex);
+  // Show the choice at once; the feed can take a few seconds to answer.
+  selected = hex;
+  if(p){
+    follow = {reg:'#'+hex, name:nameOf(p.data), state:'tracking', hex};
+    stopButton(); draw(choose()); card();
+  }
+  saveFollow({follow:'#'+hex});
+}
+// Taps are matched here, not by Leaflet's marker click: a finger rarely lands
+// exactly on a small icon, or holds perfectly still.
+let press = null;
+$('map').addEventListener('pointerdown', e => {
+  press = e.isPrimary && !e.target.closest('button, .leaflet-control, #alerts')
+    ? {x:e.clientX, y:e.clientY, at:Date.now()} : null;  // a second finger means pinch
+}, true);
+$('map').addEventListener('pointerup', e => {
+  if(!press || !e.isPrimary) return;
+  const moved = Math.hypot(e.clientX-press.x, e.clientY-press.y), held = Date.now()-press.at;
+  press = null;
+  if(moved > 20 || held > 900) return;
+  let best = '', nearest = 50;  // px from the middle of the icon
+  for(const [hex,p] of planes){
+    const icon = p.marker.getElement(), tip = p.marker.getTooltip();
+    if(!icon) continue;
+    const r = icon.getBoundingClientRect(), t = tip && tip.getElement() && tip.getElement().getBoundingClientRect();
+    let d = Math.hypot(e.clientX-r.x-r.width/2, e.clientY-r.y-r.height/2);
+    if(t && e.clientX >= t.left && e.clientX <= t.right && e.clientY >= t.top-8 && e.clientY <= t.bottom+8) d = Math.min(d, 1);
+    if(d < nearest){ best = hex; nearest = d; }
+  }
+  if(best) followPlane(best);
+}, true);
+
+$('stopfollow').onclick = () => saveFollow({follow:'', pinned:''});
+
+let running = '';
+let status = '', busy = false, again = false, timer;
+async function poll(){
+  if(busy) return;
+  busy = true; again = false; clearTimeout(timer);
+  try {
+    const c = await getJSON('/api/config');
+    // A new version was installed: load its screen.
+    if(running && c.version !== running) return location.reload();
+    running = c.version;
+    if(!cfg) applyView(c, {});  // show the map even if the feed is down
+    else cfg = c;
+    const data = await getJSON('/api/aircraft');
+    applyView(c, data);
+    lastData = Date.now(); aircraft = data.ac || [];
+    update(aircraft);
+    const f = data.follow;
+    const following = !f ? data.notice : {tracking:`Following ${f.name}`,
+      waiting:`Waiting for ${f.name}`, lost:`${f.name}: signal lost`,
+      landed:`${f.name} has landed`}[f.state];
+    status = [following, `${planes.size} aircraft`, `Data: ${data.source}`].filter(Boolean).join(' · ');
+  } catch(e) { status = 'Data unavailable, retrying'; }
+  stopButton();
+  if(cfg){
+    // Reload at once when the home center or radius changes.
+    const key = JSON.stringify([cfg.location, cfg.radius, follow && follow.hex, center && center.name]);
+    if(key !== wxKey){ wxKey = key; wxStart = 0; loadWx(); }
+    overlays();
+    radar();
+    $('side').classList.toggle('light', cfg.panel_theme === 'light');
+    const wxLook = cfg.metar_mode + cfg.metar_size;
+    if($('wx').dataset.look !== wxLook){ $('wx').dataset.look = wxLook; $('wx').style.fontSize = cfg.metar_size+'px'; drawWx(); }
+    const sorted = choose(); draw(sorted); card(); drawTrails(); alerts(); tick();
+    $('head').textContent = `${center.name} · ${cfg.radius} nm · ${status}`;
+  }
+  busy = false;
+  timer = setTimeout(poll, again ? 0 : 3000);
+}
+setInterval(() => { for(const p of planes.values()) p.marker.setLatLng(position(p)); }, 200);
+// Keep the map centered on a followed aircraft.
+setInterval(() => {
+  const p = follow && planes.get(follow.hex);
+  if(p && ring){ const at = position(p); if(!fingers) map.panTo(at, {animate:false}); ring.setLatLng(at); }
+}, 1000);
+layout(recall('width') || 32, !!recall('hidden'));
+poll();
+</script><div id="news" hidden><div><h2></h2><ul></ul><button>OK</button></div></div>
+<script>
+// Shown once after each update; the text comes from release.json.
+getJSON('/api/version').then(r => {
+  if(recall('version') === r.version) return;
+  const news = document.getElementById('news');
+  news.querySelector('h2').textContent = 'Version ' + r.version;
+  news.querySelector('ul').append(...r.notes.map(n => Object.assign(document.createElement('li'), {textContent:n})));
+  news.querySelector('button').onclick = () => { remember('version', r.version); news.hidden = true; };
+  news.hidden = false;
+}).catch(() => {});
+</script>
+</body></html>

@@ -1,0 +1,14 @@
+{
+  "version": "1.0",
+  "installer": true,
+  "notes": [
+    "First public release",
+    "Restart and shut down buttons",
+    "No-data warning on the map",
+    "Clock with local and Zulu time, with a time zone setting",
+    "Flight trails for all planes, the followed plane, or off",
+    "Favorite tail numbers with alerts",
+    "Emergency squawk alerts",
+    "Update button in Settings"
+  ]
+}
