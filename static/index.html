@@ -153,6 +153,8 @@ function startPC(){
   scaleUI(); layout(panelWidth, $('wrap').classList.contains('nodata'));
   $('qrbox').onclick = () => openSettings();
   addEventListener('keydown', e => { if(e.key.toLowerCase() === 's' && mode === 'display') openSettings(); });
+  // In the app's own window, F11 has to be passed to the program.
+  addEventListener('keydown', e => { if(e.key === 'F11' && window.pywebview){ e.preventDefault(); pywebview.api.toggle_fullscreen(); } });
   // Tells the program to quit once its window is closed.
   addEventListener('pagehide', () => navigator.sendBeacon('/api/bye', new Blob(['{}'], {type:'application/json'})));
 }

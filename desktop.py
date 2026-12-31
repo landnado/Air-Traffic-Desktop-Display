@@ -31,6 +31,9 @@ def find_browser():
     return next(filter(None, map(shutil.which, names)), None)
 
 def open_window():
+    if app.load()["open_in"] == "browser":
+        webbrowser.open(URL)
+        return
     browser = os.environ.get("BROWSER_PATH") or find_browser()
     if not browser:
         webbrowser.open(URL)
@@ -38,20 +41,37 @@ def open_window():
     profile = os.path.join(app.DATA, "browser")
     if browser.startswith("/snap/"):  # snaps can only write to their own folder
         profile = os.path.expanduser("~/snap/chromium/common/air-traffic-display")
-    args = [browser, f"--app={URL}", f"--user-data-dir={profile}", "--no-first-run",
+    args = [browser, f"--app={URL}", f"--user-data-dir={profile}", "--class=air-traffic-display", "--no-first-run",
             "--no-default-browser-check", "--window-size=1280,800"]
     if app.load()["fullscreen"]:
         args.append("--start-fullscreen")
     subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+def request(path, body=None):
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    req = urllib.request.Request(URL + path, body, {"Content-Type": "application/json"})
+    with opener.open(req, timeout=2) as r:
+        return r.read()
+
 def running():
     """Is a copy of this app already answering?"""
     try:
-        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(URL + "api/version", timeout=2) as r:
-            return b'"version"' in r.read()
+        return b'"version"' in request("api/version")
     except OSError:
         return False
+
+def native_window():
+    """The module for the app's own window on Windows, or None to use a browser."""
+    if os.name != "nt" or app.load()["open_in"] != "window":
+        return None
+    try:
+        import webview
+        from webview.platforms import winforms
+    except Exception as e:  # missing .NET or WebView2 parts: fall back to a browser
+        print("app window:", e)
+        return None
+    # Without the WebView2 runtime it would fall back to Internet Explorer.
+    return webview if winforms.is_chromium else None
 
 def get_airports():
     """The airport list, so codes such as KDAB can be searched. Refreshed monthly."""
@@ -94,7 +114,7 @@ def fail(message):
     sys.exit(1)
 
 def relaunch():
-    """Start the newly installed version. The open window reloads itself."""
+    """Start the newly installed version."""
     if app.PLATFORM == "windows":
         # Without this the new copy would reuse this one's temporary files.
         subprocess.Popen([sys.executable, "--updated"], close_fds=True,
@@ -102,12 +122,57 @@ def relaunch():
     else:
         os.execv(sys.executable, [sys.executable, os.path.abspath(__file__), "--updated"])
 
+def serve(ready, updated):
+    for attempt in range(30):  # after an update the old copy may still be closing
+        try:
+            return app.serve(ready)
+        except OSError as e:
+            if not updated or attempt == 29:
+                fail(f"Could not start: port {app.PORT} is in use or blocked.\n\n{e}")
+            time.sleep(1)
+
+def run_native(webview, updated):
+    """The app in its own window. Closing the window quits."""
+    listening, result = threading.Event(), []
+    window = None
+    def show():
+        window.restore()
+        window.show()
+    def ready(server):
+        started(server)
+        server.show = show
+        listening.set()
+    def background():
+        result.append(serve(ready, updated))
+        window.destroy()  # Quit button, or restarting after an update
+    window = webview.create_window(NAME, URL, width=1280, height=800, min_size=(800, 600),
+                                   fullscreen=app.load()["fullscreen"], background_color="#0b0f14")
+    def toggle_fullscreen():
+        window.toggle_fullscreen()
+    window.expose(toggle_fullscreen)
+    window.events.loaded += lambda: print("window loaded")
+    thread = threading.Thread(target=background, daemon=True)
+    def begin():
+        thread.start()
+        if listening.wait(40):
+            window.load_url(URL)
+    # Keep the page's saved choices, such as which update notes were seen.
+    webview.start(begin, gui="edgechromium", private_mode=False,
+                  storage_path=os.path.join(app.DATA, "webview"))
+    if current and not result:
+        current.stop()  # the window was closed
+    thread.join(10)
+    if result and result[0].restarting:
+        relaunch()
+
 def main():
     updated = "--updated" in sys.argv
-    window = not updated and "--no-window" not in sys.argv
     if not updated and running():
-        if window:
-            open_window()
+        if "--no-window" not in sys.argv:
+            try:
+                request("api/show", b"{}")
+            except OSError:
+                open_window()
         return
     if FROZEN:
         try:
@@ -115,9 +180,14 @@ def main():
         except OSError:
             pass
     threading.Thread(target=get_airports, daemon=True).start()
+    webview = None if "--no-window" in sys.argv else native_window()
+    if webview:
+        return run_native(webview, updated)
+    window = not updated and "--no-window" not in sys.argv
     opened = []
     def ready(server):
         started(server)
+        server.show = open_window
         if not opened:  # not again when only the listening address changes
             opened.append(True)
             if window:
@@ -125,15 +195,7 @@ def main():
             elif updated:
                 server.seen()
             threading.Thread(target=watch, daemon=True).start()
-    for attempt in range(30):  # after an update the old copy may still be closing
-        try:
-            server = app.serve(ready)
-            break
-        except OSError as e:
-            if not updated or attempt == 29:
-                fail(f"Could not start: port {app.PORT} is in use or blocked.\n\n{e}")
-            time.sleep(1)
-    if server.restarting:
+    if serve(ready, updated).restarting:
         relaunch()
 
 if __name__ == "__main__":

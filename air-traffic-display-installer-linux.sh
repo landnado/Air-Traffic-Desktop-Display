@@ -42,6 +42,7 @@ Exec=python3 "$DIR/desktop.py"
 Icon=$DIR/static/icon.png
 Terminal=false
 Categories=Utility;
+StartupWMClass=air-traffic-display
 ENTRY
 
   command -v chromium chromium-browser google-chrome google-chrome-stable microsoft-edge brave-browser >/dev/null ||

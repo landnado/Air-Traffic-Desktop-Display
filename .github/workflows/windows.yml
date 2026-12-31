@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install pyinstaller segno
+      - run: pip install pyinstaller segno pywebview
       - run: pyinstaller --onefile --noconsole --name AirTrafficDisplay --icon static/icon.ico --hidden-import segno --add-data "static;static" --add-data "release.json;." desktop.py
       - name: Check that it starts
         shell: pwsh
@@ -35,6 +35,32 @@ jobs:
           $config = Invoke-RestMethod http://127.0.0.1:8080/api/config
           if ($config.platform -ne "windows") { throw "wrong platform" }
           Invoke-RestMethod -Method Post -ContentType "application/json" -Body "{}" http://127.0.0.1:8080/api/quit
+      - name: Check that the window opens
+        shell: pwsh
+        run: |
+          $env:DATA_DIR = "$env:RUNNER_TEMP\window"
+          Start-Process dist\AirTrafficDisplay.exe
+          $log = "$env:DATA_DIR\log.txt"
+          foreach ($i in 1..45) {
+            Start-Sleep 2
+            if ((Test-Path $log) -and (Select-String -Path $log -Pattern "window loaded" -Quiet)) { break }
+          }
+          Start-Sleep 8
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($img).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $img.Save("$PWD\window.png")
+          Get-Content $log
+          if (-not (Select-String -Path $log -Pattern "window loaded" -Quiet)) { throw "the app window did not open" }
+          Invoke-RestMethod -Method Post -ContentType "application/json" -Body "{}" http://127.0.0.1:8080/api/quit
+          Start-Sleep 5
+          if (Get-Process AirTrafficDisplay -ErrorAction SilentlyContinue) { throw "did not quit" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-screenshot
+          path: window.png
       - uses: actions/upload-artifact@v4
         with:
           name: AirTrafficDisplay-windows

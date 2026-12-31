@@ -11,7 +11,8 @@ airspace, favorite tail numbers and emergency squawk alerts.
 ## Windows
 Download `AirTrafficDisplay.exe` from the
 [latest release](https://github.com/landnado/Air-Traffic-Desktop-Display/releases/latest)
-and run it. It opens in its own window; closing the window quits. The program is
+and run it. It opens in its own window; closing the window quits. You can switch
+to your default browser under **Settings**. The program is
 not code-signed, so Windows may warn you: choose **More info**, then **Run anyway**.
 Keep it in a folder you can write to, such as Downloads, so it can update itself.
 

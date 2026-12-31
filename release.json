@@ -4,6 +4,7 @@
   "installer_since": {"pi": "1.1"},
   "notes": [
     "Now runs on Windows and Linux PCs as well as the Raspberry Pi",
+    "Its own app window on Windows, and a new radar icon",
     "Updates follow the releases published on GitHub",
     "Each kind of device gets the right update"
   ]

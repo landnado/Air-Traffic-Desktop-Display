@@ -22,7 +22,9 @@ input[type=checkbox]{width:auto}button{margin-top:8px;background:#1f5fa8}.row{di
 <button id="connect">Connect</button>
 </div>
 </div>
-<div class="pc" hidden><label><input id="fullscreen" type="checkbox"> Open in full screen (from the next start)</label>
+<div class="pc" hidden><label>Open in (from the next start)</label>
+<select id="open_in"><option value="window">Its own window</option><option value="browser">Default web browser</option></select>
+<label><input id="fullscreen" type="checkbox"> Open in full screen (from the next start)</label>
 <div>F11 switches full screen on and off at any time.</div></div>
 <label>Center: airport code or address</label><input id="q" placeholder="KDAB or 123 Main St, City">
 <button id="go">Set center</button><button id="keep">Save this location</button><div id="saved"></div>
@@ -87,7 +89,7 @@ function render(){
     $('timezone').options[0].text = 'Same as this computer';
     if(cfg.screen_mode === 'touch') cfg.screen_mode = 'auto';
   }
-  for(const k of ['radius','style','min_alt','max_alt','feature','cycle_seconds','icon_size','metar_mode','metar_size','panel_theme','effects','trails','timezone','screen_mode']) $(k).value = cfg[k];
+  for(const k of ['radius','style','min_alt','max_alt','feature','cycle_seconds','icon_size','metar_mode','metar_size','panel_theme','effects','trails','timezone','screen_mode','open_in']) $(k).value = cfg[k];
   $('metarText').textContent = cfg.metar_size;
   $('version').textContent = 'Version ' + cfg.version;
   $('favs').replaceChildren(...cfg.favorites.map(name => {
@@ -118,7 +120,7 @@ async function aircraft(){
     $('pinned').replaceChildren(...opts); $('pinned').value = cfg.pinned;
   } catch(e) {}
 }
-for(const k of ['radius','style','min_alt','max_alt','feature','pinned','cycle_seconds','icon_size','metar_mode','metar_size','panel_theme','effects','trails','timezone','screen_mode']) $(k).onchange = e => save({[k]: e.target.value});
+for(const k of ['radius','style','min_alt','max_alt','feature','pinned','cycle_seconds','icon_size','metar_mode','metar_size','panel_theme','effects','trails','timezone','screen_mode','open_in']) $(k).onchange = e => save({[k]: e.target.value});
 for(const k of CHECKS) $(k).onchange = e => save({[k]: e.target.checked});
 $('go').onclick = async () => {
   $('msg').textContent = 'Searching…';
@@ -212,6 +214,7 @@ for(const [id, label] of [['restart','Restart'], ['shutdown','Shut down']]){
   };
 }
 
+addEventListener('keydown', e => { if(e.key === 'F11' && parent.pywebview){ e.preventDefault(); parent.pywebview.api.toggle_fullscreen(); } });
 $('quit').onclick = async () => {
   await post('/api/quit', {});
   (parent || window).document.body.innerHTML = '<p style="padding:20px">The app has closed. You can close this window.</p>';

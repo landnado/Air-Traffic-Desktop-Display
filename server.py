@@ -44,7 +44,7 @@ DEFAULTS = {
     "airports": True, "as_b": True, "as_c": True, "as_d": True, "as_e": False,
     "as_sua": False, "metar_mode": "simple", "metar_size": 20,
     "panel_theme": "dark", "radar": False, "radar_loop": False, "effects": "off",
-    "screen_mode": "auto", "fullscreen": False, "timezone": "", "trails": "followed", "favorites": [],
+    "screen_mode": "auto", "fullscreen": False, "open_in": "window", "timezone": "", "trails": "followed", "favorites": [],
     "emergency": True, "alert_7500": True, "alert_7600": True, "alert_7700": True,
 }
 lock = threading.Lock()
@@ -118,7 +118,8 @@ def apply(cfg, new):
                          ("panel_theme", ("dark", "light")),
                          ("effects", ("off", "auto", "rain", "snow")),
                          ("trails", ("off", "followed", "all")),
-                         ("screen_mode", ("auto", "touch", "display"))):
+                         ("screen_mode", ("auto", "touch", "display")),
+                         ("open_in", ("window", "browser"))):
         if new.get(key) in allowed:
             cfg[key] = new[key]
     for key in ("show_ground", "labels", "airports", "as_b", "as_c", "as_d", "as_e", "as_sua", "radar", "radar_loop",
@@ -822,7 +823,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.refused(self.path, REMOTE_POST):
             return
         # Requiring JSON stops other websites from silently posting here.
-        allowed = ("/api/config", "/api/update") + (("/api/quit", "/api/bye") if PC else ("/api/wifi", "/api/power"))
+        allowed = ("/api/config", "/api/update") + (("/api/quit", "/api/bye", "/api/show") if PC else ("/api/wifi", "/api/power"))
         if self.path not in allowed or self.headers.get("Content-Type") != "application/json":
             return self.send(400, {"error": "bad request"})
         try:
@@ -830,6 +831,9 @@ class Handler(BaseHTTPRequestHandler):
             if not 0 < size < 20000:
                 raise ValueError("bad size")
             new = json.loads(self.rfile.read(size))
+            if self.path == "/api/show":  # the app was started a second time
+                self.send(200, {"ok": True})
+                return self.server.show()
             if self.path == "/api/quit":
                 self.send(200, {"ok": True})
                 return self.server.stop()
@@ -876,6 +880,7 @@ class Server(ThreadingHTTPServer):
     stopping = False
     restarting = False
     last_seen = left = None
+    show = staticmethod(lambda: None)  # set by desktop.py
 
     def seen(self):
         self.last_seen, self.left = time.monotonic(), None
