@@ -5,7 +5,7 @@ set -e
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
 sudo apt-get update
-sudo apt-get install -y chromium curl wtype network-manager git
+sudo apt-get install -y chromium curl wtype network-manager git qrencode
 curl -fL -o "$DIR/airports.csv" https://davidmegginson.github.io/ourairports-data/airports.csv
 
 # Let the display's user join Wi-Fi, restart and shut down from the Settings page.
@@ -47,7 +47,9 @@ until curl -sf http://localhost:8080/api/config >/dev/null; do sleep 2; done
 # Park the pointer in the corner and hide it, now and every 30 seconds.
 ( sleep 8
   while true; do
-    wtype -M alt -M logo -P h -m alt -m logo -p h
+    # Leave the pointer alone when a real mouse is in use.
+    curl -s http://localhost:8080/api/config | grep -q '"mouse": true' ||
+      wtype -M alt -M logo -P h -m alt -m logo -p h
     sleep 30
   done ) &
 exec chromium --kiosk --noerrdialogs --disable-infobars --password-store=basic http://localhost:8080/

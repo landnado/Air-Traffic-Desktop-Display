@@ -8,7 +8,7 @@ airspace, favorite tail numbers and emergency squawk alerts.
 
 ## What you need
 - Raspberry Pi 4 or 5
-- A monitor, ideally a touchscreen (built around 1920x1080)
+- Any HDMI monitor. It scales to the resolution, landscape or portrait
 - Raspberry Pi OS (64-bit) **with desktop**, and an internet connection
 
 ## Install
@@ -30,7 +30,13 @@ installer, also run `cd ~/flightdisplay && bash install.sh`.
 ## Troubleshooting
 - Logs: `journalctl -u flightdisplay -n 50`
 - Leave full screen: Alt+F4 with a keyboard
-- Settings are only reachable on the Pi itself, not over the network.
+
+## Touchscreen and display mode
+With a touchscreen, mouse or keyboard connected, everything is controlled on the
+screen. With none of them, a QR code appears so you can change settings from a
+phone on the same network. Display mode has no password, so anyone on that
+network can change display settings. Wi-Fi, restart, shut down and updates are
+only available on the Pi itself.
 
 ## Data sources and credits
 Each service has its own terms; the license below covers only this code.

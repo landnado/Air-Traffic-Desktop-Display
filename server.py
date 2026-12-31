@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Flight display server. Python standard library only."""
-import copy, csv, json, math, os, re, subprocess, threading, time
+import copy, csv, ctypes, json, math, os, re, socket, subprocess, threading, time
 import urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -21,7 +21,7 @@ DEFAULTS = {
     "airports": True, "as_b": True, "as_c": True, "as_d": True, "as_e": False,
     "as_sua": False, "metar_mode": "simple", "metar_size": 20,
     "panel_theme": "dark", "radar": False, "radar_loop": False, "effects": "off",
-    "timezone": "", "trails": "followed", "favorites": [],
+    "screen_mode": "auto", "timezone": "", "trails": "followed", "favorites": [],
     "emergency": True, "alert_7500": True, "alert_7600": True, "alert_7700": True,
 }
 lock = threading.Lock()
@@ -94,7 +94,8 @@ def apply(cfg, new):
                          ("metar_mode", ("simple", "raw")),
                          ("panel_theme", ("dark", "light")),
                          ("effects", ("off", "auto", "rain", "snow")),
-                         ("trails", ("off", "followed", "all"))):
+                         ("trails", ("off", "followed", "all")),
+                         ("screen_mode", ("auto", "touch", "display"))):
         if new.get(key) in allowed:
             cfg[key] = new[key]
     for key in ("show_ground", "labels", "airports", "as_b", "as_c", "as_d", "as_e", "as_sua", "radar", "radar_loop",
@@ -501,6 +502,75 @@ def wifi_connect(ssid, password):
     finally:
         wifi_lock.release()
 
+# Touchscreen or display mode, from what is plugged in.
+INPUTS = os.environ.get("INPUT_DEVICES", "/proc/bus/input/devices")
+LONG_DIGITS = 2 * ctypes.sizeof(ctypes.c_long)  # width of each word in the key bitmap
+
+def bitmap(words):
+    return int("".join(w.zfill(LONG_DIGITS) for w in words.split()) or "0", 16)
+
+def input_devices():
+    """Which kinds of input are connected: touchscreen, mouse, keyboard."""
+    with open(INPUTS) as f:
+        blocks = f.read().split("\n\n")
+    found = {"touch": False, "mouse": False, "keyboard": False}
+    for block in blocks:
+        name = re.search(r'N: Name="(.*)"', block)
+        if not name or re.search(r"hdmi|cec", name.group(1), re.I):
+            continue  # the HDMI ports report themselves as remote controls
+        bits = {key: bitmap(value) for key, value in re.findall(r"B: (\w+)=([0-9a-f ]+)", block)}
+        if bits.get("PROP", 0) & 2 and bits.get("ABS"):  # "direct": you touch the picture
+            found["touch"] = True
+        if bits.get("REL", 0) & 3 == 3 and re.search(r"Handlers=.*\bmouse\d", block):
+            found["mouse"] = True
+        keys = bits.get("KEY", 0)
+        if keys >> 30 & 1 and keys >> 44 & 1:  # has the letters A and Z
+            found["keyboard"] = True
+    return found
+
+def screen(cfg):
+    """("touch" or "display", whether to show a mouse pointer)."""
+    try:
+        found = input_devices()
+    except OSError:
+        return "touch", False
+    pointer = found["mouse"] and not found["touch"]
+    plugged = found["mouse"] or found["keyboard"]
+    if cfg["screen_mode"] == "touch":
+        return "touch", pointer
+    # A mouse or keyboard brings the buttons back even if display mode was forced.
+    if plugged or (found["touch"] and cfg["screen_mode"] == "auto"):
+        return "touch", pointer
+    return "display", False
+
+def settings_url():
+    """The address a phone on the same network can open, or "" when offline."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("10.255.255.255", 1))  # picks the outgoing address; sends nothing
+            ip = s.getsockname()[0]
+        except OSError:
+            return ""
+    return "" if ip.startswith("127.") else f"http://{ip}:{PORT}/settings"
+
+def qr_svg():
+    url = settings_url()
+    if not url:
+        raise RuntimeError("no network")
+    return subprocess.run(["qrencode", "-t", "SVG", "-o", "-", url], capture_output=True,
+                          check=True, timeout=10).stdout
+
+def public(cfg):
+    """The settings as sent to the screen, with facts about this Pi added."""
+    mode, pointer = screen(cfg)
+    return {**cfg, "version": RELEASE["version"], "mode": mode, "mouse": pointer,
+            "url": settings_url() if mode == "display" else ""}
+
+# A phone may only reach these, and only in display mode. Wi-Fi, power and
+# updates stay on the Pi itself.
+REMOTE_GET = ("/settings", "/api/config", "/api/aircraft", "/api/find")
+REMOTE_POST = ("/api/config",)
+
 # Updates come from the Git repository this copy was installed from.
 update_lock = threading.Lock()
 
@@ -587,8 +657,18 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def refused(self, path, allowed):
+        if self.client_address[0] in ("127.0.0.1", "::1"):
+            return False
+        if path in allowed and screen(load())[0] == "display":
+            return False
+        self.send(403, {"error": "not available from another device"})
+        return True
+
     def do_GET(self):
         u = urllib.parse.urlparse(self.path)
+        if self.refused(u.path, REMOTE_GET):
+            return
         q = dict(urllib.parse.parse_qsl(u.query))
         pages = {"/": "index.html", "/settings": "settings.html"}
         try:
@@ -607,10 +687,15 @@ class Handler(BaseHTTPRequestHandler):
                     self.send(200, f.read(), kind)
             elif u.path == "/api/wifi":
                 self.send(200, wifi_list())
+            elif u.path == "/qr.svg":
+                try:
+                    self.send(200, qr_svg(), "image/svg+xml")
+                except (RuntimeError, OSError, subprocess.SubprocessError) as e:
+                    self.send(503, {"error": str(e)})
             elif u.path == "/api/version":
                 self.send(200, RELEASE)
             elif u.path == "/api/config":
-                self.send(200, {**load(), "version": RELEASE["version"]})
+                self.send(200, public(load()))
             elif u.path == "/api/aircraft":
                 self.send(200, aircraft())
             elif u.path == "/api/metars":
@@ -634,6 +719,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send(502, {"error": str(e)})
 
     def do_POST(self):
+        if self.refused(self.path, REMOTE_POST):
+            return
         # Requiring JSON stops other websites from silently posting here.
         if self.path not in ("/api/config", "/api/wifi", "/api/update", "/api/power") or self.headers.get("Content-Type") != "application/json":
             return self.send(400, {"error": "bad request"})
@@ -664,10 +751,10 @@ class Handler(BaseHTTPRequestHandler):
             with lock:
                 cfg = apply(load(), new)
                 save(cfg)
-            self.send(200, {**cfg, "version": RELEASE["version"]})
+            self.send(200, public(cfg))
         except (ValueError, KeyError, TypeError) as e:
             self.send(400, {"error": str(e)})
 
 if __name__ == "__main__":
-    # This Pi only: settings are changed on the touchscreen.
-    ThreadingHTTPServer(("127.0.0.1", PORT), Handler).serve_forever()
+    # Listens on the network for display mode; refused() limits what others can do.
+    ThreadingHTTPServer(("0.0.0.0", PORT), Handler).serve_forever()

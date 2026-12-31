@@ -5,11 +5,13 @@ body{font:17px system-ui,sans-serif;max-width:480px;margin:auto;padding:16px;bac
 label{display:block;margin:14px 0 4px}input,select,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #33465c;background:#151d28;color:inherit;width:100%;box-sizing:border-box}
 input[type=checkbox]{width:auto}button{margin-top:8px;background:#1f5fa8}.row{display:flex;gap:8px}.small{width:auto;background:#5a2730}
 #msg{color:#ffd23f;min-height:1.4em}
-.kiosk,.kiosk *{cursor:none!important;touch-action:pan-y}.kiosk body{padding-bottom:45vh}
+.kiosk,.kiosk *{cursor:none!important;touch-action:pan-y}.kiosk.mouse,.kiosk.mouse *{cursor:auto!important}.kiosk body{padding-bottom:45vh}
 #kb{position:fixed;left:0;right:0;bottom:0;background:#111923;border-top:1px solid #33465c;padding:6px}
 #kb[hidden]{display:none}#kb div{display:flex;gap:4px;justify-content:center}#kb button{margin:2px 0;padding:14px 0;flex:1}
 </style></head><body>
 <h2>Flight display</h2><div id="msg"></div>
+<label>Screen mode</label><select id="screen_mode"><option value="auto">Automatic</option><option value="touch">Touchscreen</option><option value="display">Display (settings by phone)</option></select>
+<div class="local">
 <button id="wifiOpen">Wi-Fi setup</button>
 <div id="wifi" hidden>
 <div id="wifiState"></div>
@@ -18,6 +20,7 @@ input[type=checkbox]{width:auto}button{margin-top:8px;background:#1f5fa8}.row{di
 <label>Password</label><input id="wpass" type="password" autocomplete="off">
 <label><input id="showPass" type="checkbox"> Show password</label>
 <button id="connect">Connect</button>
+</div>
 </div>
 <label>Center: airport code or address</label><input id="q" placeholder="KDAB or 123 Main St, City">
 <button id="go">Set center</button><button id="keep">Save this location</button><div id="saved"></div>
@@ -56,10 +59,12 @@ input[type=checkbox]{width:auto}button{margin-top:8px;background:#1f5fa8}.row{di
 <h3>Airport weather</h3>
 <label>Style</label><select id="metar_mode"><option value="simple">Plain English</option><option value="raw">Raw METAR</option></select>
 <label>Text size: <span id="metarText"></span></label><input id="metar_size" type="range" min="14" max="32" step="2">
+<div class="local">
 <h3>Software</h3>
 <div id="version"></div><button id="check">Check for updates</button><button id="install" hidden></button>
 <h3>Power</h3>
 <button id="restart">Restart</button><button id="shutdown" class="small" style="width:100%">Shut down</button>
+</div>
 <button id="reset" class="small" style="width:100%;margin-top:28px">Restore default settings</button>
 <script>
 const $ = id => document.getElementById(id);
@@ -72,7 +77,7 @@ async function save(change){
   catch(e){ $('msg').textContent = 'Not saved: ' + e.message; }
 }
 function render(){
-  for(const k of ['radius','style','min_alt','max_alt','feature','cycle_seconds','icon_size','metar_mode','metar_size','panel_theme','effects','trails','timezone']) $(k).value = cfg[k];
+  for(const k of ['radius','style','min_alt','max_alt','feature','cycle_seconds','icon_size','metar_mode','metar_size','panel_theme','effects','trails','timezone','screen_mode']) $(k).value = cfg[k];
   $('metarText').textContent = cfg.metar_size;
   $('version').textContent = 'Version ' + cfg.version;
   $('favs').replaceChildren(...cfg.favorites.map(name => {
@@ -103,7 +108,7 @@ async function aircraft(){
     $('pinned').replaceChildren(...opts); $('pinned').value = cfg.pinned;
   } catch(e) {}
 }
-for(const k of ['radius','style','min_alt','max_alt','feature','pinned','cycle_seconds','icon_size','metar_mode','metar_size','panel_theme','effects','trails','timezone']) $(k).onchange = e => save({[k]: e.target.value});
+for(const k of ['radius','style','min_alt','max_alt','feature','pinned','cycle_seconds','icon_size','metar_mode','metar_size','panel_theme','effects','trails','timezone','screen_mode']) $(k).onchange = e => save({[k]: e.target.value});
 for(const k of CHECKS) $(k).onchange = e => save({[k]: e.target.checked});
 $('go').onclick = async () => {
   $('msg').textContent = 'Searching…';
@@ -119,7 +124,13 @@ $('keep').onclick = () => save({saved: cfg.saved.filter(l => l.name !== cfg.loca
   setInterval(async () => { try { const c = await call('/api/config');
     cfg.follow = c.follow; $('following').textContent = c.follow ? 'Following ' + c.follow.replace('#','aircraft ') : ''; } catch(e) {} }, 10000); })();
 
-// Wi-Fi: only works on the Pi itself, which is the only thing that can reach this page.
+// Opened from a phone (display mode): Wi-Fi, updates and power stay on the Pi.
+if(!['localhost','127.0.0.1'].includes(location.hostname))
+  for(const part of document.querySelectorAll('.local')) part.hidden = true;
+// Match the scale of the screen this is shown on.
+if(parent !== window) document.body.style.zoom = getComputedStyle(parent.document.documentElement).getPropertyValue('--ui') || 1;
+
+// Wi-Fi setup.
 async function scan(){
   $('wifiState').textContent = 'Scanning…';
   try {
@@ -208,6 +219,7 @@ $('reset').onclick = async () => {
 // On-screen keyboard, only when opened on the touchscreen itself.
 if(new URLSearchParams(location.search).has('kiosk')){
   document.documentElement.classList.add('kiosk');
+  if(new URLSearchParams(location.search).has('mouse')) document.documentElement.classList.add('mouse');
   const kb = document.createElement('div'); kb.id = 'kb'; kb.hidden = true;
   let field = null, typed = '', shift = false, symbols = false;
   const isWifi = () => field.id === 'ssid' || field.id === 'wpass';
@@ -247,6 +259,7 @@ if(new URLSearchParams(location.search).has('kiosk')){
   document.body.append(kb);
   for(const input of document.querySelectorAll('input[type=number], #q, #tail, #fav, #ssid, #wpass')){
     input.inputMode = 'none';
+    input.addEventListener('input', () => { if(input === field) typed = input.value; });  // real keyboard
     input.addEventListener('focus', () => {
       field = input; typed = input.type === 'number' ? '' : input.value;
       shift = symbols = false; layout();

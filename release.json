@@ -1,14 +1,10 @@
 {
-  "version": "1.0",
+  "version": "1.1",
   "installer": true,
   "notes": [
-    "First public release",
-    "Restart and shut down buttons",
-    "No-data warning on the map",
-    "Clock with local and Zulu time, with a time zone setting",
-    "Flight trails for all planes, the followed plane, or off",
-    "Favorite tail numbers with alerts",
-    "Emergency squawk alerts",
-    "Update button in Settings"
+    "Scales to fit any monitor, including portrait",
+    "Detects touchscreen, mouse and keyboard",
+    "Display mode with a QR code for settings from your phone",
+    "Screen mode setting: automatic, touchscreen or display"
   ]
 }
