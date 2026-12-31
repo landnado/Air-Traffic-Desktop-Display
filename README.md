@@ -67,11 +67,11 @@ Open **Air Traffic Desktop Display** from your apps menu.
 - Raspberry Pi OS (64-bit) **with desktop**, and an internet connection
 
 ## Install
-**Easiest:** download the installer (`air-traffic-display-installer-v1.1.sh` or newer) from the
+**Easiest:** download the installer (`air-traffic-display-installer-v1.2.sh` or newer) from the
 [latest release](https://github.com/landnado/Air-Traffic-Desktop-Display/releases/latest),
 then on the Pi run:
 
-    bash ~/Downloads/air-traffic-display-installer-v1.1.sh
+    bash ~/Downloads/air-traffic-display-installer-v1.2.sh
     sudo reboot
 
 **Or by hand:** open a terminal on the Pi (or connect with SSH) and run:
