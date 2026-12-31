@@ -4,6 +4,7 @@
 set -e
 REPO="${REPO:-https://github.com/landnado/Air-Traffic-Desktop-Display.git}"
 DIR="$HOME/flightdisplay"
+VERSION="${VERSION:-}"   # a release tag such as v1.1; empty means newest
 
 main() {
   [ "$EUID" -ne 0 ] || { echo "Run without sudo."; exit 1; }
@@ -12,7 +13,8 @@ main() {
     sudo apt-get install -y git
   fi
   if [ -d "$DIR/.git" ]; then
-    git -C "$DIR" pull --ff-only
+    git -C "$DIR" fetch --tags origin
+    [ -n "$VERSION" ] || git -C "$DIR" merge --ff-only '@{u}'
   else
     old=""
     if [ -e "$DIR" ]; then
@@ -26,6 +28,8 @@ main() {
       echo "Kept your settings."
     fi
   fi
+  # Stays on the main branch, so the update button can still move to newer versions.
+  [ -z "$VERSION" ] || git -C "$DIR" reset --keep "$VERSION"
   bash "$DIR/install.sh"
 }
 
