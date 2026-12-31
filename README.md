@@ -1,5 +1,7 @@
 # Air Traffic Desktop Display
 
+<img src="static/icon.png" width="128" alt="App icon">
+
 An air traffic display for Raspberry Pi 4 and 5, Windows and Linux: live planes around any
 airport or address, tap to follow, airport weather in plain English, radar,
 airspace, favorite tail numbers and emergency squawk alerts.

@@ -39,7 +39,7 @@ Type=Application
 Name=Air Traffic Desktop Display
 Comment=Live planes around any airport
 Exec=python3 "$DIR/desktop.py"
-Icon=$DIR/static/icons/jet-on.png
+Icon=$DIR/static/icon.png
 Terminal=false
 Categories=Utility;
 ENTRY

@@ -18,7 +18,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install pyinstaller segno
-      - run: pyinstaller --onefile --noconsole --name AirTrafficDisplay --hidden-import segno --add-data "static;static" --add-data "release.json;." desktop.py
+      - run: pyinstaller --onefile --noconsole --name AirTrafficDisplay --icon static/icon.ico --hidden-import segno --add-data "static;static" --add-data "release.json;." desktop.py
       - name: Check that it starts
         shell: pwsh
         run: |

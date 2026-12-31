@@ -772,6 +772,9 @@ class Handler(BaseHTTPRequestHandler):
             if u.path in pages:
                 with open(os.path.join(STATIC, pages[u.path]), "rb") as f:
                     self.send(200, f.read(), "text/html; charset=utf-8")
+            elif u.path == "/icon.png":
+                with open(os.path.join(STATIC, "icon.png"), "rb") as f:
+                    self.send(200, f.read(), "image/png")
             elif u.path.startswith("/icons/") and u.path.endswith(".png"):
                 with open(os.path.join(STATIC, "icons", os.path.basename(u.path)), "rb") as f:
                     self.send(200, f.read(), "image/png")
